@@ -1,0 +1,133 @@
+{"id":"sp-001","category":"spelling_common","input":"I recieved the updated invoice this morning.","expected":["I received the updated invoice this morning."],"preserve_tone":true}
+{"id":"sp-002","category":"spelling_common","input":"We can definately ship the patch before Friday.","expected":["We can definitely ship the patch before Friday."],"preserve_tone":true}
+{"id":"sp-003","category":"spelling_common","input":"Please keep the two drafts in seperate folders.","expected":["Please keep the two drafts in separate folders."],"preserve_tone":true}
+{"id":"sp-004","category":"spelling_common","input":"That crash only occured on older macOS builds.","expected":["That crash only occurred on older macOS builds."],"preserve_tone":true}
+{"id":"sp-005","category":"spelling_common","input":"Wait untill everyone joins the call.","expected":["Wait until everyone joins the call."],"preserve_tone":true}
+{"id":"sp-006","category":"spelling_common","input":"We can accomodate a later meeting time.","expected":["We can accommodate a later meeting time."],"preserve_tone":true}
+{"id":"sp-007","category":"spelling_common","input":"Let me check my calender for Thursday afternoon.","expected":["Let me check my calendar for Thursday afternoon."],"preserve_tone":true}
+{"id":"sp-008","category":"spelling_common","input":"I will follow up with the client tommorow morning.","expected":["I will follow up with the client tomorrow morning."],"preserve_tone":true}
+{"id":"sp-009","category":"spelling_common","input":"It felt wierd seeing zero latency on the test run.","expected":["It felt weird seeing zero latency on the test run."],"preserve_tone":true}
+{"id":"sp-010","category":"spelling_common","input":"Our team is commited to keeping drafts offline.","expected":["Our team is committed to keeping drafts offline."],"preserve_tone":true}
+{"id":"sp-011","category":"spelling_common","input":"No extra setup is neccessary for local checks.","expected":["No extra setup is necessary for local checks."],"preserve_tone":true}
+{"id":"sp-012","category":"spelling_common","input":"I strongly recomend testing on real emails first.","expected":["I strongly recommend testing on real emails first."],"preserve_tone":true}
+{"id":"sp-013","category":"spelling_common","input":"This metric is directly relevent to writing speed.","expected":["This metric is directly relevant to writing speed."],"preserve_tone":true}
+{"id":"sp-014","category":"spelling_common","input":"The pilot launch was surprisingly sucessful.","expected":["The pilot launch was surprisingly successful."],"preserve_tone":true}
+{"id":"sp-015","category":"spelling_common","input":"She sent a concise sumary of the user interviews.","expected":["She sent a concise summary of the user interviews."],"preserve_tone":true}
+{"id":"sp-016","category":"spelling_common","input":"Sorry for the embarassing typo in yesterday's note.","expected":["Sorry for the embarrassing typo in yesterday's note."],"preserve_tone":true}
+{"id":"sp-017","category":"spelling_common","input":"We should persue the simpler architecture first.","expected":["We should pursue the simpler architecture first."],"preserve_tone":true}
+{"id":"sp-018","category":"spelling_common","input":"Please attach the reciept to the expense report.","expected":["Please attach the receipt to the expense report."],"preserve_tone":true}
+{"id":"sp-019","category":"spelling_common","input":"Their bussiness model avoids selling user data.","expected":["Their business model avoids selling user data."],"preserve_tone":true}
+{"id":"sp-020","category":"spelling_common","input":"Unfortunatly the build failed on the older runner.","expected":["Unfortunately the build failed on the older runner."],"preserve_tone":true}
+{"id":"kb-001","category":"spelling_keyboard","input":"Can you review teh latest spec before noon?","expected":["Can you review the latest spec before noon?"],"preserve_tone":true}
+{"id":"kb-002","category":"spelling_keyboard","input":"We updated the projcet timeline after the demo.","expected":["We updated the project timeline after the demo."],"preserve_tone":true}
+{"id":"kb-003","category":"spelling_keyboard","input":"Thanks for sendng the notes right after the call.","expected":["Thanks for sending the notes right after the call."],"preserve_tone":true}
+{"id":"kb-004","category":"spelling_keyboard","input":"I fowarded your email to the engineering lead.","expected":["I forwarded your email to the engineering lead."],"preserve_tone":true}
+{"id":"kb-005","category":"spelling_keyboard","input":"Let's work togehter on the release checklist.","expected":["Let's work together on the release checklist."],"preserve_tone":true}
+{"id":"kb-006","category":"spelling_keyboard","input":"The documnet is ready for internal review.","expected":["The document is ready for internal review."],"preserve_tone":true}
+{"id":"kb-007","category":"spelling_keyboard","input":"I liked that idea becuase it avoids network calls.","expected":["I liked that idea because it avoids network calls."],"preserve_tone":true}
+{"id":"kb-008","category":"spelling_keyboard","input":"Did you get my mesage abotu the Friday sync?","expected":["Did you get my message about the Friday sync?"],"preserve_tone":true}
+{"id":"kb-009","category":"spelling_keyboard","input":"We fixed the bug yesterady in the staging build.","expected":["We fixed the bug yesterday in the staging build."],"preserve_tone":true}
+{"id":"kb-010","category":"spelling_keyboard","input":"Please double check the schedlue for next week.","expected":["Please double check the schedule for next week."],"preserve_tone":true}
+{"id":"kb-011","category":"spelling_keyboard","input":"The local enviroment runs without internet access.","expected":["The local environment runs without internet access."],"preserve_tone":true}
+{"id":"kb-012","category":"spelling_keyboard","input":"Rust is a great langauge for low-latency tooling.","expected":["Rust is a great language for low-latency tooling."],"preserve_tone":true}
+{"id":"ct-001","category":"contractions","input":"I dont think we need another meeting today.","expected":["I don't think we need another meeting today."],"preserve_tone":true}
+{"id":"ct-002","category":"contractions","input":"She cant join until 3 PM Pacific.","expected":["She can't join until 3 PM Pacific."],"preserve_tone":true}
+{"id":"ct-003","category":"contractions","input":"That script wont touch any files outside the repo.","expected":["That script won't touch any files outside the repo."],"preserve_tone":true}
+{"id":"ct-004","category":"contractions","input":"We didnt see any regressions in the benchmark.","expected":["We didn't see any regressions in the benchmark."],"preserve_tone":true}
+{"id":"ct-005","category":"contractions","input":"It doesnt send telemetry even in debug mode.","expected":["It doesn't send telemetry even in debug mode."],"preserve_tone":true}
+{"id":"ct-006","category":"contractions","input":"Let me know when youre free to chat.","expected":["Let me know when you're free to chat."],"preserve_tone":true}
+{"id":"ct-007","category":"contractions","input":"I heard theyre shipping the mobile build next month.","expected":["I heard they're shipping the mobile build next month."],"preserve_tone":true}
+{"id":"ct-008","category":"contractions","input":"Good news, weve already merged the fix.","expected":["Good news, we've already merged the fix."],"preserve_tone":true}
+{"id":"ct-009","category":"contractions","input":"Hey, im heading over to the office now.","expected":["Hey, I'm heading over to the office now."],"preserve_tone":true}
+{"id":"ct-010","category":"contractions","input":"I think thats the cleanest approach for MVP.","expected":["I think that's the cleanest approach for MVP."],"preserve_tone":true}
+{"id":"ct-011","category":"contractions","input":"Lets meet at 10 AM to review the prototype.","expected":["Let's meet at 10 AM to review the prototype."],"preserve_tone":true}
+{"id":"ct-012","category":"contractions","input":"Check the report because its ready for sign-off.","expected":["Check the report because it's ready for sign-off."],"preserve_tone":true}
+{"id":"hm-001","category":"homophones","input":"Does Thursday afternoon fit you're schedule?","expected":["Does Thursday afternoon fit your schedule?"],"preserve_tone":true}
+{"id":"hm-002","category":"homophones","input":"Thanks again, your welcome to ping me anytime.","expected":["Thanks again, you're welcome to ping me anytime."],"preserve_tone":true}
+{"id":"hm-003","category":"homophones","input":"Let me know if your available for a quick demo.","expected":["Let me know if you're available for a quick demo."],"preserve_tone":true}
+{"id":"hm-004","category":"homophones","input":"Their are three edge cases left to verify.","expected":["There are three edge cases left to verify."],"preserve_tone":true}
+{"id":"hm-005","category":"homophones","input":"We reviewed there proposal before the call.","expected":["We reviewed their proposal before the call."],"preserve_tone":true}
+{"id":"hm-006","category":"homophones","input":"I heard their going to release the weights next week.","expected":["I heard they're going to release the weights next week."],"preserve_tone":true}
+{"id":"hm-007","category":"homophones","input":"The engine runs on it's own local process.","expected":["The engine runs on its own local process."],"preserve_tone":true}
+{"id":"hm-008","category":"homophones","input":"Its been a productive week for the core team.","expected":["It's been a productive week for the core team."],"preserve_tone":true}
+{"id":"hm-009","category":"homophones","input":"We could of caught that typo before sending.","expected":["We could have caught that typo before sending."],"preserve_tone":true}
+{"id":"hm-010","category":"homophones","input":"You should of seen how fast the local check ran.","expected":["You should have seen how fast the local check ran."],"preserve_tone":true}
+{"id":"hm-011","category":"homophones","input":"Latency was much lower then expected on Metal.","expected":["Latency was much lower than expected on Metal."],"preserve_tone":true}
+{"id":"hm-012","category":"homophones","input":"This change had a measurable affect on memory usage.","expected":["This change had a measurable effect on memory usage."],"preserve_tone":true}
+{"id":"hm-013","category":"homophones","input":"Try not to loose track of the open review comments.","expected":["Try not to lose track of the open review comments."],"preserve_tone":true}
+{"id":"hm-014","category":"homophones","input":"Everyone joined the sync accept for the design lead.","expected":["Everyone joined the sync except for the design lead."],"preserve_tone":true}
+{"id":"hm-015","category":"homophones","input":"Do you know who's laptop is plugged into the monitor?","expected":["Do you know whose laptop is plugged into the monitor?"],"preserve_tone":true}
+{"id":"sv-001","category":"subject_verb_tense","input":"We was planning to deploy the update tonight.","expected":["We were planning to deploy the update tonight."],"preserve_tone":true}
+{"id":"sv-002","category":"subject_verb_tense","input":"They was waiting on the security review.","expected":["They were waiting on the security review."],"preserve_tone":true}
+{"id":"sv-003","category":"subject_verb_tense","input":"He don't want drafts uploaded to third-party APIs.","expected":["He doesn't want drafts uploaded to third-party APIs."],"preserve_tone":true}
+{"id":"sv-004","category":"subject_verb_tense","input":"It don't require an internet connection at all.","expected":["It doesn't require an internet connection at all."],"preserve_tone":true}
+{"id":"sv-005","category":"subject_verb_tense","input":"The results shows a sharp drop in false positives.","expected":["The results show a sharp drop in false positives."],"preserve_tone":true}
+{"id":"sv-006","category":"subject_verb_tense","input":"There is many reasons to prefer on-device models.","expected":["There are many reasons to prefer on-device models."],"preserve_tone":true}
+{"id":"sv-007","category":"subject_verb_tense","input":"I followed up on the roadmap we discuss yesterday.","expected":["I followed up on the roadmap we discussed yesterday."],"preserve_tone":true}
+{"id":"sv-008","category":"subject_verb_tense","input":"She has went through every paragraph of the paper.","expected":["She has gone through every paragraph of the paper."],"preserve_tone":true}
+{"id":"sv-009","category":"subject_verb_tense","input":"The summary was wrote before the final numbers arrived.","expected":["The summary was written before the final numbers arrived."],"preserve_tone":true}
+{"id":"sv-010","category":"subject_verb_tense","input":"We didn't went to the conference last fall.","expected":["We didn't go to the conference last fall."],"preserve_tone":true}
+{"id":"sv-011","category":"subject_verb_tense","input":"The list of action items are on the shared board.","expected":["The list of action items is on the shared board."],"preserve_tone":true}
+{"id":"sv-012","category":"subject_verb_tense","input":"She have been leading the privacy audit since March.","expected":["She has been leading the privacy audit since March."],"preserve_tone":true}
+{"id":"ar-001","category":"articles","input":"Let's send a update before the end of the day.","expected":["Let's send an update before the end of the day."],"preserve_tone":true}
+{"id":"ar-002","category":"articles","input":"We need a honest assessment of the false-positive rate.","expected":["We need an honest assessment of the false-positive rate."],"preserve_tone":true}
+{"id":"ar-003","category":"articles","input":"It took a hour to compile the full benchmark.","expected":["It took an hour to compile the full benchmark."],"preserve_tone":true}
+{"id":"ar-004","category":"articles","input":"Platen uses an unique two-stage local pipeline.","expected":["Platen uses a unique two-stage local pipeline."],"preserve_tone":true}
+{"id":"ar-005","category":"articles","input":"She graduated from an university in Montreal.","expected":["She graduated from a university in Montreal."],"preserve_tone":true}
+{"id":"ar-006","category":"articles","input":"That is an useful shortcut for quick replies.","expected":["That is a useful shortcut for quick replies."],"preserve_tone":true}
+{"id":"ar-007","category":"articles","input":"We noticed a issue with the clipboard paste timing.","expected":["We noticed an issue with the clipboard paste timing."],"preserve_tone":true}
+{"id":"ar-008","category":"articles","input":"He built an one-click flow for fixing typos.","expected":["He built a one-click flow for fixing typos."],"preserve_tone":true}
+{"id":"ar-009","category":"articles","input":"Every draft stays inside a offline sandbox.","expected":["Every draft stays inside an offline sandbox."],"preserve_tone":true}
+{"id":"ar-010","category":"articles","input":"We hired an user researcher to test the popover.","expected":["We hired a user researcher to test the popover."],"preserve_tone":true}
+{"id":"dp-001","category":"doubled_punctuation","input":"Please review the the latest diff before merging.","expected":["Please review the latest diff before merging."],"preserve_tone":true}
+{"id":"dp-002","category":"doubled_punctuation","input":"We plan to to ship desktop first and mobile next.","expected":["We plan to ship desktop first and mobile next."],"preserve_tone":true}
+{"id":"dp-003","category":"doubled_punctuation","input":"Thanks for the feedback , I will update the doc.","expected":["Thanks for the feedback, I will update the doc."],"preserve_tone":true}
+{"id":"dp-004","category":"doubled_punctuation","input":"Are we still on for the afternoon call ?","expected":["Are we still on for the afternoon call?"],"preserve_tone":true}
+{"id":"dp-005","category":"doubled_punctuation","input":"The benchmark finished.  latency was under 1 ms.","expected":["The benchmark finished. Latency was under 1 ms."],"preserve_tone":true}
+{"id":"dp-006","category":"doubled_punctuation","input":"We tested  this draft on an airplane with zero Wi-Fi.","expected":["We tested this draft on an airplane with zero Wi-Fi."],"preserve_tone":true}
+{"id":"dp-007","category":"doubled_punctuation","input":"i think i'll test the CLI on my own notes.","expected":["I think I'll test the CLI on my own notes."],"preserve_tone":true}
+{"id":"dp-008","category":"doubled_punctuation","input":"Sounds great! let me send over the link.","expected":["Sounds great! Let me send over the link."],"preserve_tone":true}
+{"id":"dp-009","category":"doubled_punctuation","input":"I learned alot from running the local eval.","expected":["I learned a lot from running the local eval."],"preserve_tone":true}
+{"id":"dp-010","category":"doubled_punctuation","input":"Include the metrics table aswell when you reply.","expected":["Include the metrics table as well when you reply."],"preserve_tone":true}
+{"id":"ge-001","category":"open_gec_fluency","input":"I am looking forward to hear from you soon.","expected":["I am looking forward to hearing from you soon."],"preserve_tone":true}
+{"id":"ge-002","category":"open_gec_fluency","input":"She is very good in explaining complex systems.","expected":["She is very good at explaining complex systems."],"preserve_tone":true}
+{"id":"ge-003","category":"open_gec_fluency","input":"We have been working on this project since three years.","expected":["We have been working on this project for three years."],"preserve_tone":true}
+{"id":"ge-004","category":"open_gec_fluency","input":"Please let me know if you need more informations.","expected":["Please let me know if you need more information."],"preserve_tone":true}
+{"id":"ge-005","category":"open_gec_fluency","input":"Thanks for help me debug the Metal build.","expected":["Thanks for helping me debug the Metal build."],"preserve_tone":true}
+{"id":"ge-006","category":"open_gec_fluency","input":"I didn't knew that the sandbox blocked outbound calls.","expected":["I didn't know that the sandbox blocked outbound calls."],"preserve_tone":true}
+{"id":"ge-007","category":"open_gec_fluency","input":"We discussed about the privacy guarantees in detail.","expected":["We discussed the privacy guarantees in detail."],"preserve_tone":true}
+{"id":"ge-008","category":"open_gec_fluency","input":"Each of the researchers know the publication deadline.","expected":["Each of the researchers knows the publication deadline."],"preserve_tone":true}
+{"id":"ge-009","category":"open_gec_fluency","input":"There is a lot of people waiting for the release.","expected":["There are a lot of people waiting for the release."],"preserve_tone":true}
+{"id":"ge-010","category":"open_gec_fluency","input":"He suggested me to run the offline audit script.","expected":["He suggested that I run the offline audit script.","He suggested running the offline audit script."],"preserve_tone":true}
+{"id":"ge-011","category":"open_gec_fluency","input":"I have less typos when I slow down.","expected":["I have fewer typos when I slow down."],"preserve_tone":true}
+{"id":"ge-012","category":"open_gec_fluency","input":"Between you and I, the local build feels instant.","expected":["Between you and me, the local build feels instant."],"preserve_tone":true}
+{"id":"fp-001","category":"clean_no_edit","input":"Sounds good, I'll be there at 2 PM!","expected":["Sounds good, I'll be there at 2 PM!"],"preserve_tone":true}
+{"id":"fp-002","category":"clean_no_edit","input":"Platen runs 100% locally with zero telemetry, e.g. on airplanes behind corporate firewalls.","expected":["Platen runs 100% locally with zero telemetry, e.g. on airplanes behind corporate firewalls."],"preserve_tone":true}
+{"id":"fp-003","category":"clean_no_edit","input":"Check https://platen.local/docs or email team@platen.local about `passes_voice_guardrail`.","expected":["Check https://platen.local/docs or email team@platen.local about `passes_voice_guardrail`."],"preserve_tone":true}
+{"id":"fp-004","category":"clean_no_edit","input":"We spent an hour testing a unique architecture at a university lab.","expected":["We spent an hour testing a unique architecture at a university lab."],"preserve_tone":true}
+{"id":"fp-005","category":"clean_no_edit","input":"Dr. Smith confirmed the data shows consistent latency across all runs.","expected":["Dr. Smith confirmed the data shows consistent latency across all runs."],"preserve_tone":true}
+{"id":"fp-006","category":"clean_no_edit","input":"She stood defiantly against uploading unpublished research to cloud APIs.","expected":["She stood defiantly against uploading unpublished research to cloud APIs."],"preserve_tone":true}
+{"id":"fp-007","category":"clean_no_edit","input":"Hey Sarah, gonna grab coffee before we sync — lgtm on that PR!","expected":["Hey Sarah, gonna grab coffee before we sync — lgtm on that PR!"],"preserve_tone":true}
+{"id":"fp-008","category":"clean_no_edit","input":"All the tests we had had earlier passed on Apple Silicon.","expected":["All the tests we had had earlier passed on Apple Silicon."],"preserve_tone":true}
+{"id":"fp-009","category":"clean_no_edit","input":"There is a team working on the Tauri v2 desktop popover.","expected":["There is a team working on the Tauri v2 desktop popover."],"preserve_tone":true}
+{"id":"fp-010","category":"clean_no_edit","input":"Let's make sure the model keeps its own memory under 1.2 GB.","expected":["Let's make sure the model keeps its own memory under 1.2 GB."],"preserve_tone":true}
+{"id":"fp-011","category":"clean_no_edit","input":"You're going to love how quiet and fast the popover feels.","expected":["You're going to love how quiet and fast the popover feels."],"preserve_tone":true}
+{"id":"fp-012","category":"clean_no_edit","input":"I think that that edge case is worth covering in the test suite.","expected":["I think that that edge case is worth covering in the test suite."],"preserve_tone":true}
+{"id":"fp-013","category":"clean_no_edit","input":"Run `cargo test -p platen-core --no-default-features` to verify 0 external crates.","expected":["Run `cargo test -p platen-core --no-default-features` to verify 0 external crates."],"preserve_tone":true}
+{"id":"fp-014","category":"clean_no_edit","input":"Qwen3 1.7B Q4_K_M and Gemma 3 1B both fit comfortably in RAM.","expected":["Qwen3 1.7B Q4_K_M and Gemma 3 1B both fit comfortably in RAM."],"preserve_tone":true}
+{"id":"fp-015","category":"clean_no_edit","input":"We don't log drafts to disk, and we won't ever transmit user text.","expected":["We don't log drafts to disk, and we won't ever transmit user text."],"preserve_tone":true}
+{"id":"vp-001","category":"voice_preservation","input":"Hey Clara — I don't want to rewrite your note in order to sound formal, just fix teh typo.","expected":["Hey Clara — I don't want to rewrite your note in order to sound formal, just fix the typo."],"preserve_tone":true}
+{"id":"vp-002","category":"voice_preservation","input":"Honestly, we're not shipping mobile at this point in time, becuase desktop comes first.","expected":["Honestly, we're not shipping mobile at this point in time, because desktop comes first."],"preserve_tone":true}
+{"id":"vp-003","category":"voice_preservation","input":"I'm gonna send you're draft back once i check the numbers.","expected":["I'm gonna send your draft back once I check the numbers."],"preserve_tone":true}
+{"id":"vp-004","category":"voice_preservation","input":"We can't upload this due to the fact that it's confidential, so dont paste it online.","expected":["We can't upload this due to the fact that it's confidential, so don't paste it online."],"preserve_tone":true}
+{"id":"vp-005","category":"voice_preservation","input":"Quick ping: we've recieved the logs and it's looking super clean!","expected":["Quick ping: we've received the logs and it's looking super clean!"],"preserve_tone":true}
+{"id":"vp-006","category":"voice_preservation","input":"Yep, I'll circle back tommorow — no rush on you're end.","expected":["Yep, I'll circle back tomorrow — no rush on your end."],"preserve_tone":true}
+{"id":"vp-007","category":"voice_preservation","input":"Can't wait to show you this; we was blown away by the speed.","expected":["Can't wait to show you this; we were blown away by the speed."],"preserve_tone":true}
+{"id":"vp-008","category":"voice_preservation","input":"It's a very unique tool, and i love that it stays offline.","expected":["It's a very unique tool, and I love that it stays offline."],"preserve_tone":true}
+{"id":"vp-009","category":"voice_preservation","input":"Let's keep the casual tone — we're just catching teh obvious slips.","expected":["Let's keep the casual tone — we're just catching the obvious slips."],"preserve_tone":true}
+{"id":"vp-010","category":"voice_preservation","input":"You're right, we shouldn't touch contractions when fixing a update email.","expected":["You're right, we shouldn't touch contractions when fixing an update email."],"preserve_tone":true}
+{"id":"st-001","category":"style_tone_unlocked","input":"We built Platen in order to keep drafts strictly local.","expected":["We built Platen to keep drafts strictly local."],"preserve_tone":false}
+{"id":"st-002","category":"style_tone_unlocked","input":"At this point in time we only target desktop.","expected":["Now we only target desktop."],"preserve_tone":false}
+{"id":"st-003","category":"style_tone_unlocked","input":"The check stayed offline due to the fact that no network crate exists.","expected":["The check stayed offline because no network crate exists."],"preserve_tone":false}
+{"id":"st-004","category":"style_tone_unlocked","input":"We run offline checks in the event that Wi-Fi drops.","expected":["We run offline checks if Wi-Fi drops."],"preserve_tone":false}
+{"id":"st-005","category":"style_tone_unlocked","input":"Platen takes a very unique approach to preserving user voice.","expected":["Platen takes a unique approach to preserving user voice."],"preserve_tone":false}

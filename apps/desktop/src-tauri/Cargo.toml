@@ -1,0 +1,24 @@
+[package]
+name = "platen-desktop"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "Platen Desktop — 100% Local Tauri v2 Global Hotkey Popover & Scratchpad"
+
+[lib]
+name = "platen_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+platen-core = { path = "../../../crates/platen-core" }
+platen-engine-llama = { path = "../../../crates/platen-engine-llama" }
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+arboard = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

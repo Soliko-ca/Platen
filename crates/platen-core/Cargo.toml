@@ -1,0 +1,16 @@
+[package]
+name = "platen-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure-Rust Stage 1 deterministic rules, SymSpell lookup, Stage 3 Myers diff voice guardrail, and InferenceBackend trait (zero network crates)"
+
+[features]
+default = ["serde", "harper"]
+serde = ["dep:serde"]
+harper = ["dep:harper-core"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
+harper-core = { workspace = true, optional = true }

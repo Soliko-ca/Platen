@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        const stored = localStorage.getItem("platen-color-scheme");
+        if (stored === "light" || stored === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = stored;
+        }
+      } catch (_) {}
+    </script>
+    <title>Platen — Local Writing Assistant</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <!-- Centralized accessible live region for fix/undo/model announcements -->
+    <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+    <div id="app" class="app-shell">
+      <!-- Top Header (compact draggable bar in popover mode; full toolbar in scratchpad mode) -->
+      <header class="topbar" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region>
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 12V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7" />
+              <rect x="3" y="12" width="18" height="6" rx="2" />
+              <path d="M2 15h1M21 15h1M9 8h6" />
+            </svg>
+          </span>
+          <div class="brand-copy" data-tauri-drag-region>
+            <h1 class="brand-title">Platen <span class="brand-dot" aria-hidden="true">•</span> <span class="brand-local">Local</span></h1>
+            <p class="privacy-line" id="privacy-line">100% Local • Offline • 0 bytes sent</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="sample-group scratchpad-only" role="group" aria-label="Load sample drafts">
+            <button type="button" class="btn btn-ghost btn-sm" data-sample="cold_email">Cold Email</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-sample="quick_message">Quick Chat</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-sample="paper_excerpt">Paper</button>
+          </div>
+
+          <button
+            type="button"
+            id="btn-toggle-settings"
+            class="btn btn-icon"
+            popovertarget="settings-popover"
+            aria-label="Open settings and privacy controls"
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-close-popover"
+            class="btn btn-icon popover-only"
+            aria-label="Hide quick popover"
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- macOS Accessibility Onboarding Banner (shown only when Accessibility permission is missing) -->
+      <div id="accessibility-banner" class="onboarding-banner" hidden>
+        <div class="onboarding-copy">
+          <strong>Enable system-wide hotkey capture</strong>
+          <p id="accessibility-text">
+            Grant Accessibility access in macOS System Settings so ⌘⇧G captures selected text and pastes fixes back into any app.
+          </p>
+        </div>
+        <div class="onboarding-actions">
+          <button type="button" id="btn-grant-accessibility" class="btn btn-primary btn-sm">Grant Access</button>
+          <button type="button" id="btn-dismiss-accessibility" class="btn btn-ghost btn-sm">Later</button>
+        </div>
+      </div>
+
+      <!-- Main Two-Column Workspace (collapses cleanly to single compact card in popover mode) -->
+      <div class="workspace-grid">
+        <main class="editor-pane" id="main-editor">
+          <div class="pane-toolbar">
+            <div class="view-switcher" role="group" aria-label="Editor view mode">
+              <button type="button" class="seg-btn" id="tab-write" aria-pressed="true">Write</button>
+              <button type="button" class="seg-btn" id="tab-review" aria-pressed="false">Inline Review</button>
+              <button type="button" class="seg-btn" id="tab-diff" aria-pressed="false">Minimal Diff</button>
+            </div>
+            <div class="editor-meta">
+              <span id="word-count" class="meta-chip">0 words</span>
+              <span id="latency-chip" class="meta-chip">0.0 ms</span>
+            </div>
+          </div>
+
+          <!-- Native Write Editor -->
+          <div id="panel-write" class="editor-surface">
+            <label for="draft-input" class="visually-hidden">Your draft text</label>
+            <textarea
+              id="draft-input"
+              class="draft-textarea"
+              spellcheck="false"
+              placeholder="Write or paste your email, quick reply, or confidential draft here. Everything stays 100% on your device…"
+            ></textarea>
+
+            <!-- Live Inline Underlined Strip underneath editor in scratchpad mode -->
+            <section class="inline-strip" aria-labelledby="inline-strip-heading">
+              <div class="inline-strip-header">
+                <h2 id="inline-strip-heading" class="section-label">Live Inline Preview — click any underline to fix</h2>
+                <span id="inline-issue-summary" class="summary-pill">Clean</span>
+              </div>
+              <div id="inline-preview-write" class="underlined-prose" tabindex="0"></div>
+            </section>
+          </div>
+
+          <!-- Dedicated Full Inline Review Surface (clicking underlined spans pops up quick fix) -->
+          <div id="panel-review" class="editor-surface review-surface" hidden>
+            <div id="inline-preview-full" class="underlined-prose underlined-prose-lg"></div>
+          </div>
+
+          <!-- Minimal Voice-Preserving Diff View -->
+          <div id="panel-diff" class="editor-surface diff-surface" hidden>
+            <div class="diff-legend">
+              <span class="legend-item"><span class="swatch swatch-del"></span>Original span</span>
+              <span class="legend-item"><span class="swatch swatch-ins"></span>Minimal local fix</span>
+              <span class="legend-note">Unchanged words preserve your exact voice</span>
+            </div>
+            <div id="diff-output" class="diff-prose"></div>
+          </div>
+        </main>
+
+        <!-- Right Control Card (modeled on Figure 1 of the Platen Design Doc) -->
+        <aside class="control-card" aria-label="Platen local controls and suggestions">
+          <div class="card-header">
+            <div class="card-identity">
+              <span class="card-title">Platen <span class="brand-dot" aria-hidden="true">•</span> Local</span>
+              <span class="bytes-badge" id="bytes-badge">0 bytes sent</span>
+            </div>
+            <span class="shield-pill" title="Strictly offline: zero network requests">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            </span>
+          </div>
+
+          <!-- Strict Voice Lock Switch ("Preserve my tone" — ON by default) -->
+          <div class="tone-row">
+            <div class="tone-copy">
+              <label for="preserve-tone-switch" class="tone-label">Preserve my tone</label>
+              <span id="tone-hint" class="tone-hint">Minimal targeted fixes only</span>
+            </div>
+            <input
+              id="preserve-tone-switch"
+              type="checkbox"
+              switch
+              checked
+              aria-describedby="tone-hint"
+              class="tone-switch"
+            />
+          </div>
+
+          <!-- Primary Action Buttons -->
+          <div class="primary-actions">
+            <button type="button" id="btn-fix-all" class="btn btn-primary btn-fix-all">
+              Fix all
+            </button>
+
+            <div class="secondary-action-row">
+              <button type="button" id="btn-undo" class="btn btn-secondary btn-sm" disabled>
+                Undo
+              </button>
+              <button type="button" id="btn-copy-fixed" class="btn btn-secondary btn-sm">
+                Copy
+              </button>
+              <button type="button" id="btn-paste-back" class="btn btn-secondary btn-sm popover-only">
+                Paste back
+              </button>
+              <button type="button" id="btn-open-scratchpad" class="btn btn-ghost btn-sm popover-only">
+                Scratchpad
+              </button>
+            </div>
+          </div>
+
+          <!-- Stage 3 Guardrail Banner (appears whenever an aggressive SLM rewrite was blocked) -->
+          <div id="guardrail-banner" class="guardrail-banner" hidden></div>
+
+          <!-- Suggestions List -->
+          <div class="suggestions-section">
+            <div class="suggestions-header">
+              <h2 class="section-label">Suggestions</h2>
+              <span id="suggestion-count" class="count-badge">0</span>
+            </div>
+            <ul id="suggestions-list" class="suggestions-list" role="list"></ul>
+            <p id="empty-state" class="empty-state">
+              No spelling or grammar issues found — your draft reads cleanly in your own voice.
+            </p>
+          </div>
+
+          <!-- Stage 2 Local SLM (llama-cpp-2 + Metal) Panel -->
+          <div class="slm-panel scratchpad-only">
+            <div class="slm-header">
+              <div>
+                <h2 class="section-label">Stage 2 • Local SLM</h2>
+                <p id="slm-status-text" class="slm-status">Stage 1 deterministic active • No GGUF loaded</p>
+              </div>
+              <span id="slm-accel-pill" class="accel-pill">Metal</span>
+            </div>
+            <div class="slm-actions">
+              <button type="button" id="btn-load-model" class="btn btn-secondary btn-sm">Load .gguf…</button>
+              <button type="button" id="btn-deep-check" class="btn btn-ghost btn-sm" disabled>Deep Check</button>
+              <button type="button" id="btn-unload-model" class="btn btn-ghost btn-sm" hidden>Unload</button>
+            </div>
+            <div id="discovered-models" class="discovered-models"></div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Bottom Status Footer -->
+      <footer class="statusbar scratchpad-only">
+        <span id="footer-engine">Stage 1: Rust Rules + SymSpell (&lt;5 ms)</span>
+        <span id="footer-hotkey">Global Popover: ⌘⇧G</span>
+      </footer>
+    </div>
+
+    <!-- Contextual Inline Suggestion Popover (Native Popover API + Anchor Positioning fallback) -->
+    <div id="fix-popover" popover="auto" class="anchored-overlay fix-popover">
+      <div class="fix-popover-head">
+        <span id="fp-kind" class="kind-pill">Spelling</span>
+        <span id="fp-stage" class="stage-pill">Stage 1</span>
+      </div>
+      <div class="fix-popover-change">
+        <del id="fp-orig"></del>
+        <span class="arrow" aria-hidden="true">→</span>
+        <ins id="fp-rep"></ins>
+      </div>
+      <p id="fp-msg" class="fix-popover-msg"></p>
+      <div class="fix-popover-actions">
+        <button type="button" id="fp-accept" class="btn btn-primary btn-sm">Accept</button>
+        <button type="button" id="fp-dismiss" class="btn btn-secondary btn-sm">Dismiss</button>
+        <button type="button" id="fp-ignore-word" class="btn btn-ghost btn-sm">Ignore word</button>
+      </div>
+    </div>
+
+    <!-- Settings & Privacy Popover (Native Popover API) -->
+    <div id="settings-popover" popover="auto" class="settings-popover">
+      <div class="settings-head">
+        <h2>Local Settings &amp; Privacy</h2>
+        <button type="button" class="btn btn-icon btn-sm" popovertarget="settings-popover" popovertargetaction="hide" aria-label="Close settings">
+          ✕
+        </button>
+      </div>
+
+      <div class="settings-group">
+        <label for="hotkey-input" class="settings-label">Global Hotkey Popover</label>
+        <div class="inline-form">
+          <input id="hotkey-input" type="text" class="text-input" value="CmdOrCtrl+Shift+G" />
+          <button type="button" id="btn-save-hotkey" class="btn btn-secondary btn-sm">Apply</button>
+        </div>
+        <p id="hotkey-feedback" class="settings-hint">Default: CmdOrCtrl+Shift+G (⌘⇧G on macOS)</p>
+      </div>
+
+      <div class="settings-group">
+        <span class="settings-label">Appearance</span>
+        <div class="theme-tri-toggle" role="group" aria-label="Color theme preference">
+          <button type="button" class="seg-btn" data-theme="system" aria-pressed="true">System</button>
+          <button type="button" class="seg-btn" data-theme="light" aria-pressed="false">Light</button>
+          <button type="button" class="seg-btn" data-theme="dark" aria-pressed="false">Dark</button>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <label for="dict-input" class="settings-label">Personal Dictionary (Local Memory)</label>
+        <div class="inline-form">
+          <input id="dict-input" type="text" class="text-input" placeholder="Add custom name or acronym…" />
+          <button type="button" id="btn-add-dict" class="btn btn-secondary btn-sm">Add</button>
+        </div>
+        <div id="dict-chips" class="dict-chips"></div>
+      </div>
+
+      <div class="settings-group">
+        <span class="settings-label">macOS Accessibility</span>
+        <p id="settings-ax-status" class="settings-hint">Checking permission status…</p>
+        <button type="button" id="btn-settings-ax" class="btn btn-secondary btn-sm">Open Accessibility Settings</button>
+      </div>
+
+      <div class="settings-group settings-privacy-box">
+        <strong>Zero-Telemetry Guarantee</strong>
+        <p>
+          Drafts live strictly in memory. <code>platen-core</code> compiles with zero network crates,
+          the WebView enforces <code>connect-src 'none'</code>, and macOS entitlements omit network client access.
+        </p>
+        <p class="settings-path">Local models dir: <code id="settings-models-dir">—</code></p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

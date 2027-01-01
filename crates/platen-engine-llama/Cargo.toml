@@ -1,0 +1,23 @@
+[package]
+name = "platen-engine-llama"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Stage 2 local on-device SLM inference engine for Platen powered by llama-cpp-2 (Metal/CPU) with Qwen3 /no_think and GBNF grammar constraints"
+
+[features]
+default = ["llama-native"]
+llama-native = ["dep:llama-cpp-2"]
+cuda = ["llama-native", "llama-cpp-2?/cuda"]
+vulkan = ["llama-native", "llama-cpp-2?/vulkan"]
+
+[dependencies]
+platen-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+llama-cpp-2 = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+llama-cpp-2 = { workspace = true, features = ["metal"], optional = true }

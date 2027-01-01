@@ -1,0 +1,44 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/platen-core",
+    "crates/platen-engine-llama",
+    "crates/platen-cli",
+]
+exclude = [
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Platen Contributors"]
+description = "Platen — 100% local, zero-telemetry, voice-preserving AI writing assistant"
+
+[workspace.dependencies]
+platen-core = { path = "crates/platen-core" }
+platen-engine-llama = { path = "crates/platen-engine-llama" }
+harper-core = { version = "3.2.0", default-features = false, features = ["concurrent"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+
+# Optimize Harper FST/Brill crates even in dev/test profiles so Stage 1 hits <5 ms locally.
+[profile.dev.package.harper-core]
+opt-level = 3
+[profile.dev.package.harper-brill]
+opt-level = 3
+[profile.dev.package.fst]
+opt-level = 3
+[profile.dev.package.levenshtein_automata]
+opt-level = 3
+[profile.dev.package.trie-rs]
+opt-level = 3
