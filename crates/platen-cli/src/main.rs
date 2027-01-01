@@ -163,6 +163,14 @@ struct EvalArgs {
     #[arg(long, default_value_t = 15)]
     show_misses: usize,
 
+    /// Optional cap on number of cases to evaluate (takes the first N cases deterministically).
+    #[arg(long, value_name = "N")]
+    limit: Option<usize>,
+
+    /// Optional file path to write 1-per-line corrected predictions (for official ERRANT/M^2/GLEU tools).
+    #[arg(long, value_name = "FILE")]
+    predictions_out: Option<PathBuf>,
+
     #[command(flatten)]
     engine: SharedEngineArgs,
 }
@@ -298,7 +306,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Eval(args) => {
-            let (dataset_name, cases) = if let Some(ref m2_path) = args.m2 {
+            let (dataset_name, mut cases) = if let Some(ref m2_path) = args.m2 {
                 let cases = eval::load_m2_cases(m2_path)?;
                 (format!("M2 ({})", m2_path.display()), cases)
             } else if let Some(ref src) = args.jfleg_src {
@@ -313,8 +321,25 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 (path.display().to_string(), cases)
             };
 
+            if let Some(n) = args.limit {
+                cases.truncate(n);
+            }
+
             let (pipeline, options) = build_pipeline(&args.engine)?;
-            let report = eval::run_eval(dataset_name, &cases, &pipeline, &options);
+            let (report, predictions) = eval::run_eval(dataset_name, &cases, &pipeline, &options);
+
+            if let Some(ref out_path) = args.predictions_out {
+                if let Some(parent) = out_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent)
+                            .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
+                    }
+                }
+                let mut body = predictions.join("\n");
+                body.push('\n');
+                fs::write(out_path, body)
+                    .map_err(|e| format!("failed to write {}: {e}", out_path.display()))?;
+            }
 
             if args.json {
                 let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;

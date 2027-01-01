@@ -2,11 +2,15 @@
 
 use std::sync::{Arc, Mutex};
 
+use platen_core::rules::needs_selective_stage2;
+use platen_core::tokenizer::split_sentences;
 use platen_core::{
     apply_diagnostics, BackendInfo, CheckOptions, CheckResult, InferenceBackend, PlatenPipeline,
+    SlmRequest,
 };
 use platen_engine_llama::{
-    default_models_dir, discover_local_models, LlamaEngine, LocalModelFile, ModelPreset,
+    default_models_dir, discover_local_models, format_prompt, LlamaEngine, LocalModelFile,
+    ModelPreset,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -50,15 +54,81 @@ pub fn check_text(
     state: State<'_, PlatenAppState>,
     text: String,
     preserve_tone: bool,
+    enable_stage2: Option<bool>,
     force_stage2: Option<bool>,
     personal_dictionary: Option<Vec<String>>,
 ) -> CheckResult {
     let mut opts = CheckOptions::default().with_preserve_tone(preserve_tone);
+    opts.enable_stage2 = enable_stage2.unwrap_or(true);
     opts.force_stage2 = force_stage2.unwrap_or(false);
+    if !opts.enable_stage2 {
+        opts = opts.stage1_only();
+        opts.preserve_tone = preserve_tone;
+    }
     if let Some(dict) = personal_dictionary {
         opts.personal_dictionary = dict;
     }
     state.pipeline.check(&text, &opts)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SentenceRoutingDto {
+    pub sentence: String,
+    pub selective_trigger: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PromptPreviewDto {
+    pub model_loaded: bool,
+    pub model_preset: String,
+    pub decoding_mode: String,
+    pub formatted_prompt: String,
+    pub expected_response_format: String,
+    pub sentences: Vec<SentenceRoutingDto>,
+}
+
+/// Expose the exact Stage 2 prompt, decoding strategy, and selective-routing decision for
+/// transparency in the Desktop Pipeline Inspector.
+#[tauri::command]
+pub fn get_prompt_preview(
+    state: State<'_, PlatenAppState>,
+    text: String,
+    preserve_tone: bool,
+) -> PromptPreviewDto {
+    let cfg = state.llama_engine.config();
+    let info = state.llama_engine.info();
+    let sentences: Vec<SentenceRoutingDto> = split_sentences(&text)
+        .into_iter()
+        .map(|s| SentenceRoutingDto {
+            sentence: s.text.to_string(),
+            selective_trigger: needs_selective_stage2(s.text, &[]),
+        })
+        .collect();
+
+    let sample_sentence = sentences
+        .first()
+        .map(|s| s.sentence.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("This change had a measurable affect on latency.");
+
+    let req = SlmRequest {
+        text: sample_sentence,
+        preserve_tone,
+    };
+    let formatted_prompt = format_prompt(&req, &cfg);
+    let expected_response_format = format!(
+        "{:?} — Returns ONLY the minimally corrected single sentence (no preamble/quotes), which Stage 3 diffs via Myers/LCS against the input and rejects if >30% tokens changed, >4 consecutive words rewritten, any contraction expanded, or any number/code span altered.",
+        cfg.decoding_mode
+    );
+
+    PromptPreviewDto {
+        model_loaded: info.ready,
+        model_preset: cfg.preset.display_name().to_string(),
+        decoding_mode: format!("{:?}", cfg.decoding_mode),
+        formatted_prompt,
+        expected_response_format,
+        sentences,
+    }
 }
 
 #[tauri::command]

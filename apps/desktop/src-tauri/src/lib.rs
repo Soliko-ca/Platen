@@ -5,9 +5,9 @@ mod platform;
 
 use commands::{
     apply_and_paste_back, apply_single_edit, check_text, get_accessibility_status,
-    get_engine_status, hide_popover, load_gguf_model, open_scratchpad, read_clipboard_text,
-    request_accessibility_permission, set_hotkey, show_popover_with_text, trigger_popover_capture,
-    unload_gguf_model, write_clipboard_text, PlatenAppState,
+    get_engine_status, get_prompt_preview, hide_popover, load_gguf_model, open_scratchpad,
+    read_clipboard_text, request_accessibility_permission, set_hotkey, show_popover_with_text,
+    trigger_popover_capture, unload_gguf_model, write_clipboard_text, PlatenAppState,
 };
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -122,6 +122,7 @@ pub fn run() {
             check_text,
             apply_single_edit,
             get_engine_status,
+            get_prompt_preview,
             load_gguf_model,
             unload_gguf_model,
             get_accessibility_status,

@@ -198,14 +198,23 @@ pub fn run_harper_stage1(text: &str, options: &CheckOptions) -> Vec<Diagnostic> 
             continue;
         }
 
-        // Skip personal dictionary words, code identifiers, ALL-CAPS acronyms, and any
-        // alphanumeric version/target token containing digits (e.g. `v2`, `v0.1.161`, `rc1`, `aarch64-apple-darwin`).
+        // Skip personal dictionary words, code identifiers, ALL-CAPS acronyms, dotted abbreviations/
+        // domains (`Ph.D.`, `U.S.`, `Salon.com`), and any alphanumeric version/target token
+        // containing digits (`v2`, `v0.1.161`, `rc1`, `aarch64-apple-darwin`).
         let orig_lower = original.to_ascii_lowercase();
         let surrounding_chunk = surrounding_non_ws_chunk(text, span);
+        let chunk_trimmed = surrounding_chunk.trim_matches(|c: char| {
+            matches!(c, '(' | ')' | '[' | ']' | '"' | '\'' | ',' | ';' | ':' | '!' | '?')
+        });
+        let has_internal_dot = chunk_trimmed
+            .strip_suffix('.')
+            .unwrap_or(chunk_trimmed)
+            .contains('.');
         if personal_lower.contains(&orig_lower)
             || original.contains('_')
             || is_camel_case(original)
             || is_acronym(original)
+            || has_internal_dot
             || surrounding_chunk.chars().any(|c| c.is_ascii_digit())
             || surrounding_chunk.matches('-').count() >= 2
         {
@@ -217,13 +226,22 @@ pub fn run_harper_stage1(text: &str, options: &CheckOptions) -> Vec<Diagnostic> 
             continue;
         }
 
-        // Precision guard: avoid flagging capitalized mid-sentence proper nouns as Spelling errors,
-        // and avoid corrupting valid productive compounds/prefixes (e.g. "subword", "hotfix", "workpapers").
+        // Precision guards for Harper's context-blind fuzzy `Spelling` linter:
+        // - Never warp single-letter fragments (`there s` -> `there so`)
+        // - Never flag mid-sentence proper nouns
+        // - Never corrupt valid productive compounds/prefixes (`subword`, `hotfix`, `workpapers`)
+        // - Never rewrite valid British/Canadian/Australian/Indian English spellings when tone is locked
         if matches!(lint.lint_kind, LintKind::Spelling) {
+            if original.chars().count() <= 1 {
+                continue;
+            }
             if span.start > 0 && is_proper_noun_like(text, span) {
                 continue;
             }
             if is_productive_compound(&orig_lower) {
+                continue;
+            }
+            if options.preserve_tone && is_valid_other_english_dialect(&orig_lower) {
                 continue;
             }
         }
@@ -234,8 +252,8 @@ pub fn run_harper_stage1(text: &str, options: &CheckOptions) -> Vec<Diagnostic> 
             continue;
         }
 
-        // Avoid altering valid UK/CA/AU spellings (colour, behaviour, optimise) when tone is locked.
-        if options.preserve_tone && is_common_british_variant(&orig_lower) {
+        // Avoid altering valid UK/CA/AU spellings when tone is locked (covers non-Spelling lints too).
+        if options.preserve_tone && is_valid_other_english_dialect(&orig_lower) {
             continue;
         }
 
@@ -254,12 +272,21 @@ pub fn run_harper_stage1(text: &str, options: &CheckOptions) -> Vec<Diagnostic> 
         }
 
         // Precision guard: never let Harper's spellchecker turn a non-apostrophe word into a
-        // possessive (`informations` -> `information's`, `feedbacks` -> `feedback's`, `redlines` -> `redline's`).
-        if matches!(lint.lint_kind, LintKind::Spelling)
-            && !original.contains('\'')
-            && (replacement.contains('\'') || replacement.contains('\u{2019}'))
-        {
-            continue;
+        // possessive (`informations` -> `information's`, `feedbacks` -> `feedback's`, `redlines` -> `redline's`),
+        // and never warp an unfamiliar capitalized sentence-initial proper noun (`Chimamanda` -> `Command`,
+        // edit distance >= 2) into an unrelated English word.
+        if matches!(lint.lint_kind, LintKind::Spelling) {
+            if !original.contains('\'')
+                && (replacement.contains('\'') || replacement.contains('\u{2019}'))
+            {
+                continue;
+            }
+            let starts_upper = original.chars().next().is_some_and(|c| c.is_uppercase());
+            if starts_upper
+                && damerau_levenshtein(&orig_lower, &replacement.to_ascii_lowercase()) >= 2
+            {
+                continue;
+            }
         }
 
         // Never expand casual contractions ("don't" -> "do not") when voice is locked.
@@ -496,7 +523,20 @@ fn is_productive_compound(lower: &str) -> bool {
     false
 }
 
-fn is_common_british_variant(lower: &str) -> bool {
+/// Check Harper's full curated dictionary metadata to see whether `lower` is a valid word
+/// in British, Canadian, Australian, or Indian English (so `paralysed`, `harbours`, `colour`,
+/// `optimise`, `travelled`, etc. are never rewritten into American spelling when tone is locked).
+fn is_valid_other_english_dialect(lower: &str) -> bool {
+    let fst = FstDictionary::curated();
+    if let Some(md) = fst.get_word_metadata_str(lower) {
+        if md.dialects.is_dialect_enabled_strict(Dialect::British)
+            || md.dialects.is_dialect_enabled_strict(Dialect::Canadian)
+            || md.dialects.is_dialect_enabled_strict(Dialect::Australian)
+            || md.dialects.is_dialect_enabled_strict(Dialect::Indian)
+        {
+            return true;
+        }
+    }
     matches!(
         lower,
         "colour"
@@ -521,6 +561,8 @@ fn is_common_british_variant(lower: &str) -> bool {
             | "realised"
             | "analyse"
             | "analysed"
+            | "paralysed"
+            | "harbours"
             | "centre"
             | "centres"
             | "defence"

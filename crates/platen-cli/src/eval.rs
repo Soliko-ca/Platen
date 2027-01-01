@@ -107,6 +107,7 @@ pub struct EvalReport {
     pub precision: f64,
     pub recall: f64,
     pub f05: f64,
+    pub gleu: f64,
     pub median_ms: f64,
     pub p95_ms: f64,
     pub bytes_sent: u64,
@@ -358,13 +359,14 @@ struct BucketAcc {
     fn_count: usize,
 }
 
-/// Run the full multi-axis evaluation over `cases` and return a structured `EvalReport`.
+/// Run the full multi-axis evaluation over `cases` and return a structured `EvalReport`
+/// plus one-per-line predictions (for downstream official ERRANT / M^2 / GLEU scorers).
 pub fn run_eval(
     dataset_name: impl Into<String>,
     cases: &[EvalCase],
     pipeline: &PlatenPipeline,
     base_options: &CheckOptions,
-) -> EvalReport {
+) -> (EvalReport, Vec<String>) {
     // Warm up Stage 1 dictionaries/linters once before timing (avoid running Stage 2 warmup).
     if let Some(first) = cases.first() {
         let _ = pipeline.check(&first.input, &base_options.clone().stage1_only());
@@ -388,6 +390,8 @@ pub fn run_eval(
     let mut stage2_invocations = 0usize;
     let mut total_bytes_sent = 0u64;
     let mut latencies: Vec<f64> = Vec::with_capacity(cases.len());
+    let mut predictions: Vec<String> = Vec::with_capacity(cases.len());
+    let mut gleu_acc = GleuAccumulator::default();
 
     let mut cats: BTreeMap<String, BucketAcc> = BTreeMap::new();
     let mut doms: BTreeMap<String, BucketAcc> = BTreeMap::new();
@@ -398,6 +402,8 @@ pub fn run_eval(
         let opts = base_options.clone().with_preserve_tone(case.preserve_tone);
         let result = pipeline.check(&case.input, &opts);
         let pred = result.corrected_text.trim();
+        predictions.push(pred.replace('\n', " "));
+        gleu_acc.add_sentence(&case.input, pred, &case.expected);
         total_bytes_sent += result.metrics.bytes_sent;
         latencies.push(result.metrics.total_ms);
         if result.metrics.stage2_invoked {
@@ -498,8 +504,9 @@ pub fn run_eval(
     let median_emr = median_f64(&emr_values);
 
     let (precision, recall, f05) = prf05(total_tp, total_fp, total_fn);
+    let gleu = gleu_acc.score();
 
-    EvalReport {
+    let report = EvalReport {
         dataset_name: dataset_name.into(),
         engine: pipeline.backend_info().name,
         mode: format!("{:?}", base_options.mode),
@@ -538,6 +545,7 @@ pub fn run_eval(
         precision,
         recall,
         f05,
+        gleu,
         median_ms,
         p95_ms,
         bytes_sent: total_bytes_sent,
@@ -545,7 +553,8 @@ pub fn run_eval(
         domains: finalize_buckets(doms),
         errant_tags: finalize_buckets(tags),
         misses,
-    }
+    };
+    (report, predictions)
 }
 
 pub fn print_report(report: &EvalReport, max_misses: usize) {
@@ -571,6 +580,10 @@ pub fn print_report(report: &EvalReport, max_misses: usize) {
     println!(
         "  GEC F0.5 Score          : {:6.2}%  (precision weighted 2x over recall)",
         report.f05 * 100.0
+    );
+    println!(
+        "  Corpus GLEU Score       : {:6.2}%  (Napoles et al. multi-ref 4-gram fluency)",
+        report.gleu * 100.0
     );
     println!(
         "  Exact Match (All)       : {:6.2}%  ({}/{})",
@@ -914,4 +927,93 @@ fn count_contractions(text: &str) -> usize {
         .split(|c: char| !c.is_alphanumeric() && c != '\'')
         .filter(|tok| CONTRACTIONS.contains(tok))
         .count()
+}
+
+/// Multi-reference corpus GLEU (Napoles et al., ACL 2015 / 2016) over 1..=4-grams.
+/// Averages GLEU n-gram statistics across all available references per sentence so
+/// multi-reference benchmarks (JFLEG, GMEG-Wiki, CWEB) are scored deterministically.
+#[derive(Default)]
+struct GleuAccumulator {
+    num: [f64; 4],
+    den: [f64; 4],
+    hyp_len: f64,
+    ref_len: f64,
+}
+
+impl GleuAccumulator {
+    fn add_sentence(&mut self, src: &str, hyp: &str, refs: &[String]) {
+        if refs.is_empty() {
+            return;
+        }
+        let s_toks = non_ws_tokens(src);
+        let h_toks = non_ws_tokens(hyp);
+        let num_refs = refs.len() as f64;
+        self.hyp_len += h_toks.len() as f64;
+
+        let mut avg_ref_len = 0.0f64;
+        for r in refs {
+            let r_toks = non_ws_tokens(r);
+            avg_ref_len += r_toks.len() as f64;
+
+            for n in 1..=4 {
+                let s_ng = ngram_counts(&s_toks, n);
+                let h_ng = ngram_counts(&h_toks, n);
+                let r_ng = ngram_counts(&r_toks, n);
+
+                let total_h: usize = h_ng.values().sum();
+                let mut matched_hr = 0usize;
+                for (ng, &hc) in &h_ng {
+                    if let Some(&rc) = r_ng.get(ng) {
+                        matched_hr += hc.min(rc);
+                    }
+                }
+                // Source n-grams that were NOT in the reference (penalized if retained by hyp).
+                let mut retained_bad = 0usize;
+                for (ng, &sc) in &s_ng {
+                    let rc = r_ng.get(ng).copied().unwrap_or(0);
+                    let bad_src = sc.saturating_sub(rc);
+                    if bad_src > 0 {
+                        let hc = h_ng.get(ng).copied().unwrap_or(0);
+                        retained_bad += hc.min(bad_src);
+                    }
+                }
+                let net_num = (matched_hr as f64 - retained_bad as f64).max(0.0);
+                self.num[n - 1] += net_num / num_refs;
+                self.den[n - 1] += total_h as f64 / num_refs;
+            }
+        }
+        self.ref_len += avg_ref_len / num_refs;
+    }
+
+    fn score(&self) -> f64 {
+        if self.hyp_len == 0.0 {
+            return 0.0;
+        }
+        let mut log_sum = 0.0f64;
+        for n in 0..4 {
+            let p = if self.den[n] <= 0.0 {
+                1.0
+            } else {
+                (self.num[n] / self.den[n]).clamp(1e-9, 1.0)
+            };
+            log_sum += 0.25 * p.ln();
+        }
+        let bp = if self.hyp_len >= self.ref_len {
+            1.0
+        } else {
+            (1.0 - self.ref_len / self.hyp_len).exp()
+        };
+        (bp * log_sum.exp()).clamp(0.0, 1.0)
+    }
+}
+
+fn ngram_counts<'a>(toks: &[&'a str], n: usize) -> std::collections::HashMap<Vec<&'a str>, usize> {
+    let mut map = std::collections::HashMap::new();
+    if toks.len() < n {
+        return map;
+    }
+    for win in toks.windows(n) {
+        *map.entry(win.to_vec()).or_insert(0) += 1;
+    }
+    map
 }

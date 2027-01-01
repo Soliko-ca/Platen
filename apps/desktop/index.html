@@ -20,7 +20,7 @@
     <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
     <div id="app" class="app-shell">
-      <!-- Top Header (compact draggable bar in popover mode; full toolbar in scratchpad mode) -->
+      <!-- Top Header -->
       <header class="topbar" data-tauri-drag-region>
         <div class="brand" data-tauri-drag-region>
           <span class="brand-mark" aria-hidden="true">
@@ -42,6 +42,17 @@
             <button type="button" class="btn btn-ghost btn-sm" data-sample="quick_message">Quick Chat</button>
             <button type="button" class="btn btn-ghost btn-sm" data-sample="paper_excerpt">Paper</button>
           </div>
+
+          <button
+            type="button"
+            id="btn-toggle-inspector"
+            class="btn btn-ghost btn-sm scratchpad-only"
+            aria-expanded="false"
+            aria-controls="pipeline-inspector"
+            title="Inspect pipeline schedule, model calls, and exact Stage 2 prompt (⌘I)"
+          >
+            Inspect <kbd class="kbd-hint">⌘I</kbd>
+          </button>
 
           <button
             type="button"
@@ -69,7 +80,7 @@
         </div>
       </header>
 
-      <!-- macOS Accessibility Onboarding Banner (shown only when Accessibility permission is missing) -->
+      <!-- macOS Accessibility Onboarding Banner -->
       <div id="accessibility-banner" class="onboarding-banner" hidden>
         <div class="onboarding-copy">
           <strong>Enable system-wide hotkey capture</strong>
@@ -83,58 +94,82 @@
         </div>
       </div>
 
-      <!-- Main Two-Column Workspace (collapses cleanly to single compact card in popover mode) -->
+      <!-- Main Two-Column Workspace -->
       <div class="workspace-grid">
         <main class="editor-pane" id="main-editor">
           <div class="pane-toolbar">
+            <!-- Inline Review is the default editable view; ⌘D toggles Minimal Diff -->
             <div class="view-switcher" role="group" aria-label="Editor view mode">
-              <button type="button" class="seg-btn" id="tab-write" aria-pressed="true">Write</button>
-              <button type="button" class="seg-btn" id="tab-review" aria-pressed="false">Inline Review</button>
-              <button type="button" class="seg-btn" id="tab-diff" aria-pressed="false">Minimal Diff</button>
+              <button type="button" class="seg-btn" id="tab-review" aria-pressed="true">Inline Review</button>
+              <button type="button" class="seg-btn" id="tab-diff" aria-pressed="false">
+                Minimal Diff <kbd class="kbd-hint">⌘D</kbd>
+              </button>
             </div>
             <div class="editor-meta">
+              <span id="stage-trace-chip" class="meta-chip stage-trace-chip" title="Live pipeline execution state">Stage 1: ready</span>
               <span id="word-count" class="meta-chip">0 words</span>
               <span id="latency-chip" class="meta-chip">0.0 ms</span>
             </div>
           </div>
 
-          <!-- Native Write Editor -->
-          <div id="panel-write" class="editor-surface">
-            <label for="draft-input" class="visually-hidden">Your draft text</label>
-            <textarea
-              id="draft-input"
-              class="draft-textarea"
-              spellcheck="false"
-              placeholder="Write or paste your email, quick reply, or confidential draft here. Everything stays 100% on your device…"
-            ></textarea>
-
-            <!-- Live Inline Underlined Strip underneath editor in scratchpad mode -->
-            <section class="inline-strip" aria-labelledby="inline-strip-heading">
-              <div class="inline-strip-header">
-                <h2 id="inline-strip-heading" class="section-label">Live Inline Preview — click any underline to fix</h2>
-                <span id="inline-issue-summary" class="summary-pill">Clean</span>
-              </div>
-              <div id="inline-preview-write" class="underlined-prose" tabindex="0"></div>
-            </section>
+          <!-- Default Unified Editable Inline Review Surface (direct typing + live wavy underlines + hover/cursor fix card) -->
+          <div id="panel-review" class="editor-surface inline-editor-surface">
+            <div class="inline-hint-bar">
+              <span>Type directly below — hover over or place your cursor on any underlined word to see the issue and fix.</span>
+              <span id="inline-issue-summary" class="summary-pill">Clean</span>
+            </div>
+            <div class="inline-editor-stack" id="inline-editor-stack">
+              <div id="editor-backdrop" class="editor-backdrop" aria-hidden="true"></div>
+              <label for="draft-input" class="visually-hidden">Editable inline review draft</label>
+              <textarea
+                id="draft-input"
+                class="draft-textarea"
+                spellcheck="false"
+                placeholder="Write or paste your email, quick reply, or confidential draft here. Everything stays 100% on your device…"
+              ></textarea>
+            </div>
           </div>
 
-          <!-- Dedicated Full Inline Review Surface (clicking underlined spans pops up quick fix) -->
-          <div id="panel-review" class="editor-surface review-surface" hidden>
-            <div id="inline-preview-full" class="underlined-prose underlined-prose-lg"></div>
-          </div>
-
-          <!-- Minimal Voice-Preserving Diff View -->
+          <!-- Minimal Voice-Preserving Diff View (toggled via ⌘D) -->
           <div id="panel-diff" class="editor-surface diff-surface" hidden>
             <div class="diff-legend">
               <span class="legend-item"><span class="swatch swatch-del"></span>Original span</span>
               <span class="legend-item"><span class="swatch swatch-ins"></span>Minimal local fix</span>
-              <span class="legend-note">Unchanged words preserve your exact voice</span>
+              <span class="legend-note">Hover or click any highlighted change to inspect reason • Press ⌘D to return</span>
             </div>
             <div id="diff-output" class="diff-prose"></div>
           </div>
+
+          <!-- Collapsible Live Pipeline & Prompt Transparency Inspector (⌘I) -->
+          <section id="pipeline-inspector" class="pipeline-inspector" hidden aria-label="Pipeline execution and Stage 2 prompt inspector">
+            <div class="inspector-head">
+              <strong>Live Pipeline &amp; Stage 2 Prompt Inspector</strong>
+              <button type="button" id="btn-close-inspector" class="btn btn-ghost btn-sm">Hide</button>
+            </div>
+            <div class="inspector-grid">
+              <div class="inspector-block">
+                <h3 class="section-label">When Models Run (Two-Tier Schedule)</h3>
+                <ul class="schedule-list">
+                  <li><strong>Stage 1 (Harper + Rules, ~1 ms):</strong> fires 60 ms after keystrokes — instant underlines, 0 GPU stall.</li>
+                  <li><strong>Stage 2 (Local Metal SLM, ~200–400 ms):</strong> fires only after a <strong>650 ms typing pause</strong> (or 300 ms after <code>. ! ? Enter</code>), and only on sentences with selective triggers unless <strong>Deep Check</strong> (<code>⌘⇧D</code>) is clicked.</li>
+                  <li><strong>Stage 3 (Voice Guardrail):</strong> Myers/LCS diff rejects &gt;30% token churn, contraction expansion, or numeric changes.</li>
+                </ul>
+                <h3 class="section-label">Recent Call Log</h3>
+                <ul id="pipeline-call-log" class="call-log"></ul>
+              </div>
+              <div class="inspector-block">
+                <div class="inspector-prompt-head">
+                  <h3 class="section-label">Stage 2 Prompt &amp; Expected Response</h3>
+                  <span id="inspector-mode-pill" class="stage-pill">MinimalEditSentence</span>
+                </div>
+                <p id="inspector-expected" class="inspector-expected"></p>
+                <pre id="inspector-prompt-pre" class="inspector-pre"></pre>
+              </div>
+            </div>
+          </section>
         </main>
 
-        <!-- Right Control Card (modeled on Figure 1 of the Platen Design Doc) -->
+        <!-- Right Control Card -->
         <aside class="control-card" aria-label="Platen local controls and suggestions">
           <div class="card-header">
             <div class="card-identity">
@@ -149,7 +184,7 @@
             </span>
           </div>
 
-          <!-- Strict Voice Lock Switch ("Preserve my tone" — ON by default) -->
+          <!-- Strict Voice Lock Switch -->
           <div class="tone-row">
             <div class="tone-copy">
               <label for="preserve-tone-switch" class="tone-label">Preserve my tone</label>
@@ -187,7 +222,7 @@
             </div>
           </div>
 
-          <!-- Stage 3 Guardrail Banner (appears whenever an aggressive SLM rewrite was blocked) -->
+          <!-- Stage 3 Guardrail Banner -->
           <div id="guardrail-banner" class="guardrail-banner" hidden></div>
 
           <!-- Suggestions List -->
@@ -202,7 +237,7 @@
             </p>
           </div>
 
-          <!-- Stage 2 Local SLM (llama-cpp-2 + Metal) Panel -->
+          <!-- Stage 2 Local SLM Panel -->
           <div class="slm-panel scratchpad-only">
             <div class="slm-header">
               <div>
@@ -213,7 +248,7 @@
             </div>
             <div class="slm-actions">
               <button type="button" id="btn-load-model" class="btn btn-secondary btn-sm">Load .gguf…</button>
-              <button type="button" id="btn-deep-check" class="btn btn-ghost btn-sm" disabled>Deep Check</button>
+              <button type="button" id="btn-deep-check" class="btn btn-ghost btn-sm" disabled title="Force Stage 2 on all sentences (⌘⇧D)">Deep Check</button>
               <button type="button" id="btn-unload-model" class="btn btn-ghost btn-sm" hidden>Unload</button>
             </div>
             <div id="discovered-models" class="discovered-models"></div>
@@ -224,12 +259,12 @@
       <!-- Bottom Status Footer -->
       <footer class="statusbar scratchpad-only">
         <span id="footer-engine">Stage 1: Harper + Rust Rules (&lt;1 ms)</span>
-        <span id="footer-hotkey">Global Popover: ⌘⇧G</span>
+        <span id="footer-hotkey">Minimal Diff: ⌘D • Inspect: ⌘I • Popover: ⌘⇧G</span>
       </footer>
     </div>
 
-    <!-- Contextual Inline Suggestion Popover (Native Popover API + Anchor Positioning fallback) -->
-    <div id="fix-popover" popover="auto" class="anchored-overlay fix-popover">
+    <!-- Floating Interactive Fix Hovercard (WCAG 1.4.13 hoverable, dismissible via Esc, anchored to hovered/selected word) -->
+    <div id="fix-hovercard" class="fix-hovercard" role="dialog" aria-label="Suggested edit" hidden>
       <div class="fix-popover-head">
         <span id="fp-kind" class="kind-pill">Spelling</span>
         <span id="fp-stage" class="stage-pill">Stage 1</span>
@@ -247,7 +282,7 @@
       </div>
     </div>
 
-    <!-- Settings & Privacy Popover (Native Popover API) -->
+    <!-- Settings & Privacy Popover -->
     <div id="settings-popover" popover="auto" class="settings-popover">
       <div class="settings-head">
         <h2>Local Settings &amp; Privacy</h2>
@@ -293,7 +328,7 @@
         <strong>Zero-Telemetry Guarantee</strong>
         <p>
           Drafts live strictly in memory. <code>platen-core</code> compiles with zero network crates,
-          the WebView enforces <code>connect-src 'none'</code>, and macOS entitlements omit network client access.
+          the WebView restricts <code>connect-src</code> to local Tauri IPC only, and macOS entitlements omit network access.
         </p>
         <p class="settings-path">Local models dir: <code id="settings-models-dir">—</code></p>
       </div>

@@ -88,6 +88,26 @@ interface EngineStatusDto {
   offline_verified: boolean;
 }
 
+interface SentenceRoutingDto {
+  sentence: string;
+  selective_trigger: boolean;
+}
+
+interface PromptPreviewDto {
+  model_loaded: boolean;
+  model_preset: string;
+  decoding_mode: string;
+  formatted_prompt: string;
+  expected_response_format: string;
+  sentences: SentenceRoutingDto[];
+}
+
+interface CallLogEntry {
+  time: string;
+  trigger: string;
+  summary: string;
+}
+
 // ---- Sample drafts mirroring `examples/` ----
 
 const SAMPLES: Record<string, string> = {
@@ -120,10 +140,10 @@ if (isPopoverMode) {
 // ---- DOM References ----
 
 const draftInput = document.getElementById("draft-input") as HTMLTextAreaElement;
-const inlinePreviewWrite = document.getElementById("inline-preview-write") as HTMLDivElement;
-const inlinePreviewFull = document.getElementById("inline-preview-full") as HTMLDivElement;
+const editorBackdrop = document.getElementById("editor-backdrop") as HTMLDivElement;
 const diffOutput = document.getElementById("diff-output") as HTMLDivElement;
 const inlineIssueSummary = document.getElementById("inline-issue-summary") as HTMLSpanElement;
+const stageTraceChip = document.getElementById("stage-trace-chip") as HTMLSpanElement;
 const wordCountEl = document.getElementById("word-count") as HTMLSpanElement;
 const latencyChipEl = document.getElementById("latency-chip") as HTMLSpanElement;
 const privacyLineEl = document.getElementById("privacy-line") as HTMLParagraphElement;
@@ -156,16 +176,23 @@ const axText = document.getElementById("accessibility-text") as HTMLParagraphEle
 const btnGrantAx = document.getElementById("btn-grant-accessibility") as HTMLButtonElement;
 const btnDismissAx = document.getElementById("btn-dismiss-accessibility") as HTMLButtonElement;
 
-// View tabs
-const tabWrite = document.getElementById("tab-write") as HTMLButtonElement;
+// View switcher (Inline Review default + ⌘D Minimal Diff)
 const tabReview = document.getElementById("tab-review") as HTMLButtonElement;
 const tabDiff = document.getElementById("tab-diff") as HTMLButtonElement;
-const panelWrite = document.getElementById("panel-write") as HTMLDivElement;
 const panelReview = document.getElementById("panel-review") as HTMLDivElement;
 const panelDiff = document.getElementById("panel-diff") as HTMLDivElement;
 
-// Inline fix popover
-const fixPopover = document.getElementById("fix-popover") as HTMLDivElement;
+// Pipeline & Prompt Inspector
+const btnToggleInspector = document.getElementById("btn-toggle-inspector") as HTMLButtonElement;
+const btnCloseInspector = document.getElementById("btn-close-inspector") as HTMLButtonElement;
+const pipelineInspector = document.getElementById("pipeline-inspector") as HTMLElement;
+const pipelineCallLogEl = document.getElementById("pipeline-call-log") as HTMLUListElement;
+const inspectorModePill = document.getElementById("inspector-mode-pill") as HTMLSpanElement;
+const inspectorExpected = document.getElementById("inspector-expected") as HTMLParagraphElement;
+const inspectorPromptPre = document.getElementById("inspector-prompt-pre") as HTMLPreElement;
+
+// Floating Interactive Fix Hovercard
+const fixHovercard = document.getElementById("fix-hovercard") as HTMLDivElement;
 const fpKind = document.getElementById("fp-kind") as HTMLSpanElement;
 const fpStage = document.getElementById("fp-stage") as HTMLSpanElement;
 const fpOrig = document.getElementById("fp-orig") as HTMLElement;
@@ -195,19 +222,30 @@ if (!("switch" in HTMLInputElement.prototype)) {
 // ---- App State ----
 
 const state = {
+  view: "review" as "review" | "diff",
   text: isPopoverMode ? "" : SAMPLES.cold_email,
   preserveTone: true,
   personalDictionary: [] as string[],
   dismissedIds: new Set<string>(),
   undoStack: [] as string[],
   lastResult: null as CheckResult | null,
-  activePopoverDiag: null as Diagnostic | null,
+  activeHoverDiag: null as Diagnostic | null,
+  hovercardPinnedByCursor: false,
+  pointerOverCard: false,
   engineStatus: null as EngineStatusDto | null,
   axBannerDismissed: false,
+  inspectorOpen: false,
   checkSeq: 0,
+  callLog: [] as CallLogEntry[],
 };
 
-let debounceTimer: number | undefined;
+// Two-tier debouncing timers:
+//  - Stage 1 (Harper + deterministic rules, <1 ms): 60 ms after keystroke
+//  - Stage 2 (Local Metal SLM, ~220 ms): 650 ms typing pause (or 300 ms at sentence boundary)
+let stage1Timer: number | undefined;
+let stage2Timer: number | undefined;
+let hoverShowTimer: number | undefined;
+let hoverHideTimer: number | undefined;
 const utf8Encoder = new TextEncoder();
 
 function announce(message: string): void {
@@ -217,7 +255,35 @@ function announce(message: string): void {
   }, 20);
 }
 
-// Convert UTF-8 byte offsets from Rust `platen-core` into JS UTF-16 string slice indices accurately.
+function nowStamp(): string {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8);
+}
+
+function recordCallLog(trigger: string, summary: string): void {
+  state.callLog.unshift({ time: nowStamp(), trigger, summary });
+  if (state.callLog.length > 8) {
+    state.callLog.pop();
+  }
+  renderCallLog();
+}
+
+function renderCallLog(): void {
+  pipelineCallLogEl.replaceChildren();
+  if (state.callLog.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = "No pipeline checks recorded yet.";
+    pipelineCallLogEl.appendChild(li);
+    return;
+  }
+  for (const entry of state.callLog) {
+    const li = document.createElement("li");
+    li.textContent = `[${entry.time}] ${entry.trigger} → ${entry.summary}`;
+    pipelineCallLogEl.appendChild(li);
+  }
+}
+
+// Convert UTF-8 byte offsets from Rust `platen-core` into JS UTF-16 indices accurately.
 function byteOffsetToUtf16Index(text: string): number[] {
   const map: number[] = [];
   let bytePos = 0;
@@ -235,21 +301,40 @@ function byteOffsetToUtf16Index(text: string): number[] {
   return map;
 }
 
-// ---- Backend IPC (with offline fallback when previewed in plain browser) ----
+function stageLabel(source: Diagnostic["source"]): string {
+  if (source === "stage2_slm") return "Stage 2 SLM";
+  if (source === "stage1_harper") return "Harper";
+  return "Stage 1";
+}
 
-async function runCheck(forceStage2 = false): Promise<void> {
+// ---- Two-Tier Backend Pipeline Invocation ----
+
+async function runCheck(opts: {
+  enableStage2: boolean;
+  forceStage2: boolean;
+  triggerLabel: string;
+}): Promise<void> {
   const seq = ++state.checkSeq;
   const text = state.text;
 
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   wordCountEl.textContent = `${words} ${words === 1 ? "word" : "words"}`;
 
+  const slmLoaded = Boolean(state.engineStatus?.stage2.ready);
+  if (opts.enableStage2 && slmLoaded) {
+    stageTraceChip.dataset.busy = "true";
+    stageTraceChip.textContent = opts.forceStage2
+      ? "Stage 2: Deep Check (Metal)…"
+      : "Stage 2: Checking on Metal…";
+  }
+
   let result: CheckResult;
   if (isTauriRuntime) {
     result = await invoke<CheckResult>("check_text", {
       text,
       preserveTone: state.preserveTone,
-      forceStage2,
+      enableStage2: opts.enableStage2,
+      forceStage2: opts.forceStage2,
       personalDictionary: state.personalDictionary,
     });
   } else {
@@ -261,14 +346,66 @@ async function runCheck(forceStage2 = false): Promise<void> {
   }
 
   state.lastResult = result;
+  stageTraceChip.dataset.busy = "false";
+
+  const m = result.metrics;
+  const s1Str = `S1 ${m.stage1_ms.toFixed(1)}ms`;
+  let traceSummary: string;
+  if (!slmLoaded) {
+    stageTraceChip.textContent = `${s1Str} • S2 Unloaded`;
+    traceSummary = `${s1Str} | S2 unloaded | ${result.diagnostics.length} fix(es)`;
+  } else if (m.stage2_invoked) {
+    const modeTag = opts.forceStage2 ? "Full" : "Selective";
+    stageTraceChip.textContent = `${s1Str} • S2 ${m.stage2_ms.toFixed(0)}ms (${modeTag})`;
+    traceSummary = `${s1Str} + S2 ${m.stage2_ms.toFixed(0)}ms (${modeTag}) | ${result.diagnostics.length} fix(es)`;
+  } else if (!opts.enableStage2) {
+    stageTraceChip.textContent = `${s1Str} • S2 queued…`;
+    traceSummary = `${s1Str} (fast keystroke pass) | ${result.diagnostics.length} fix(es)`;
+  } else {
+    stageTraceChip.textContent = `${s1Str} • S2 skipped (clean)`;
+    traceSummary = `${s1Str} | S2 skipped (no selective cues) | ${result.diagnostics.length} fix(es)`;
+  }
+
+  recordCallLog(opts.triggerLabel, traceSummary);
   renderResult(result);
+
+  if (state.inspectorOpen) {
+    void refreshPromptInspector();
+  }
 }
 
-function scheduleCheck(): void {
-  window.clearTimeout(debounceTimer);
-  debounceTimer = window.setTimeout(() => {
-    void runCheck(false);
-  }, 35);
+/**
+ * Two-tier keystroke scheduling:
+ *  - Stage 1 (Harper + Platen rules, <1 ms): runs 60 ms after typing stops.
+ *  - Stage 2 (Local Metal SLM, ~200-400 ms): runs only after a 650 ms pause
+ *    (or 300 ms if the user just finished a sentence with `.`, `!`, `?`, or `\n`).
+ */
+function scheduleCheckOnInput(): void {
+  window.clearTimeout(stage1Timer);
+  window.clearTimeout(stage2Timer);
+
+  const slmLoaded = Boolean(state.engineStatus?.stage2.ready);
+
+  stage1Timer = window.setTimeout(() => {
+    void runCheck({
+      enableStage2: false,
+      forceStage2: false,
+      triggerLabel: "keystroke (60ms)",
+    });
+  }, 60);
+
+  if (slmLoaded) {
+    const trimmed = state.text.trimEnd();
+    const sentenceBoundary = /[.!?\n]$/.test(trimmed);
+    const delayMs = sentenceBoundary ? 300 : 650;
+    stage2Timer = window.setTimeout(() => {
+      void runCheck({
+        enableStage2: true,
+        forceStage2: false,
+        triggerLabel: sentenceBoundary ? "sentence end (300ms)" : "typing pause (650ms)",
+      });
+    }, delayMs);
+  }
 }
 
 function activeDiagnostics(result: CheckResult): Diagnostic[] {
@@ -292,7 +429,7 @@ function computeCorrectedFromActive(text: string, diags: Diagnostic[]): string {
   return out;
 }
 
-// ---- Rendering (100% safe DOM node creation; zero innerHTML on user text) ----
+// ---- Rendering (100% safe DOM creation; zero innerHTML on user text) ----
 
 function renderResult(result: CheckResult): void {
   const visible = activeDiagnostics(result);
@@ -304,13 +441,12 @@ function renderResult(result: CheckResult): void {
 
   suggestionCountEl.textContent = String(count);
   inlineIssueSummary.textContent =
-    count === 0 ? "Clean" : `${count} ${count === 1 ? "fix" : "fixes"}`;
+    count === 0 ? "Clean" : `${count} ${count === 1 ? "issue" : "issues"}`;
 
   btnFixAll.disabled = count === 0;
   btnFixAll.textContent = count > 0 ? `Fix all (${count})` : "All clean";
   btnUndo.disabled = state.undoStack.length === 0;
 
-  // Stage 3 Voice Guardrail indicator
   if (result.blocked_rewrites.length > 0) {
     const n = result.blocked_rewrites.length;
     guardrailBanner.hidden = false;
@@ -319,23 +455,72 @@ function renderResult(result: CheckResult): void {
     guardrailBanner.hidden = true;
   }
 
-  renderUnderlinedProse(inlinePreviewWrite, result.original_text, visible);
-  renderUnderlinedProse(inlinePreviewFull, result.original_text, visible);
-  renderDiff(result.diff);
+  renderEditorBackdrop(result.original_text, visible);
+  renderDiffWithReasons(result.original_text, visible);
   renderSuggestionsList(visible);
+
+  // Refresh active hovercard if its diagnostic disappeared
+  if (state.activeHoverDiag && !visible.some((d) => d.id === state.activeHoverDiag?.id)) {
+    hideHovercard();
+  }
 }
 
-function renderUnderlinedProse(
-  container: HTMLElement,
-  text: string,
-  diags: Diagnostic[],
-): void {
-  container.replaceChildren();
+/**
+ * Renders transparent text with colored wavy-underlined `<mark>` spans inside `#editor-backdrop`,
+ * aligned 1:1 beneath `#draft-input`. Trailing newline ensures identical scroll height.
+ */
+function renderEditorBackdrop(text: string, diags: Diagnostic[]): void {
+  editorBackdrop.replaceChildren();
+  const byteMap = byteOffsetToUtf16Index(text);
+  const sorted = [...diags].sort((a, b) => a.span.start - b.span.start);
+  let cursor = 0;
+
+  for (const diag of sorted) {
+    const start = byteMap[diag.span.start] ?? text.length;
+    const end = byteMap[diag.span.end] ?? text.length;
+    if (start < cursor) continue;
+
+    if (start > cursor) {
+      editorBackdrop.appendChild(document.createTextNode(text.slice(cursor, start)));
+    }
+
+    const mark = document.createElement("mark");
+    mark.className = "hl-diag";
+    mark.dataset.diagId = diag.id;
+    mark.dataset.severity = diag.severity;
+    mark.textContent = text.slice(start, end);
+    if (state.activeHoverDiag?.id === diag.id) {
+      mark.classList.add("hl-diag-active");
+    }
+    editorBackdrop.appendChild(mark);
+    cursor = end;
+  }
+
+  if (cursor < text.length) {
+    editorBackdrop.appendChild(document.createTextNode(text.slice(cursor)));
+  }
+  if (text.endsWith("\n")) {
+    editorBackdrop.appendChild(document.createTextNode(" "));
+  }
+  syncBackdropScroll();
+}
+
+function syncBackdropScroll(): void {
+  editorBackdrop.scrollTop = draftInput.scrollTop;
+  editorBackdrop.scrollLeft = draftInput.scrollLeft;
+}
+
+/**
+ * Renders Minimal Diff directly from active diagnostics so every deleted/inserted pair
+ * is interactive (hover or click shows the exact reason, stage, and Accept/Dismiss actions).
+ */
+function renderDiffWithReasons(text: string, diags: Diagnostic[]): void {
+  diffOutput.replaceChildren();
   if (!text) {
-    const placeholder = document.createElement("span");
-    placeholder.style.color = "var(--ink-muted)";
-    placeholder.textContent = "Start typing to check spelling & grammar locally…";
-    container.appendChild(placeholder);
+    const p = document.createElement("span");
+    p.style.color = "var(--ink-muted)";
+    p.textContent = "Type or paste a draft to inspect minimal token-level changes.";
+    diffOutput.appendChild(p);
     return;
   }
 
@@ -349,54 +534,48 @@ function renderUnderlinedProse(
     if (start < cursor) continue;
 
     if (start > cursor) {
-      container.appendChild(document.createTextNode(text.slice(cursor, start)));
+      diffOutput.appendChild(document.createTextNode(text.slice(cursor, start)));
     }
 
-    const mark = document.createElement("button");
-    mark.type = "button";
-    mark.className = "diag-mark";
-    mark.dataset.severity = diag.severity;
-    mark.textContent = text.slice(start, end);
-    mark.setAttribute(
+    const group = document.createElement("span");
+    group.className = "diff-change-group";
+    group.tabIndex = 0;
+    group.setAttribute(
       "aria-label",
-      `Fix "${diag.original}" to "${diag.replacement}": ${diag.message}`,
+      `Change "${diag.original}" to "${diag.replacement}": ${diag.message}`,
     );
-    mark.addEventListener("click", (ev) => {
-      openFixPopover(diag, ev.currentTarget as HTMLElement);
+
+    if (diag.original) {
+      const del = document.createElement("del");
+      del.className = "diff-del";
+      del.textContent = diag.original;
+      group.appendChild(del);
+    }
+    if (diag.replacement) {
+      const ins = document.createElement("ins");
+      ins.className = "diff-ins";
+      ins.textContent = diag.replacement;
+      group.appendChild(ins);
+    }
+
+    const openForGroup = () => {
+      const rect = group.getBoundingClientRect();
+      showHovercardAtRect(diag, rect, false);
+    };
+    group.addEventListener("mouseenter", () => {
+      window.clearTimeout(hoverHideTimer);
+      openForGroup();
     });
-    container.appendChild(mark);
+    group.addEventListener("mouseleave", scheduleHideHovercard);
+    group.addEventListener("click", openForGroup);
+    group.addEventListener("focus", openForGroup);
+
+    diffOutput.appendChild(group);
     cursor = end;
   }
 
   if (cursor < text.length) {
-    container.appendChild(document.createTextNode(text.slice(cursor)));
-  }
-}
-
-function renderDiff(segments: DiffSegment[]): void {
-  diffOutput.replaceChildren();
-  if (segments.length === 0) {
-    const p = document.createElement("span");
-    p.style.color = "var(--ink-muted)";
-    p.textContent = "Type or paste a draft to inspect minimal token-level changes.";
-    diffOutput.appendChild(p);
-    return;
-  }
-
-  for (const seg of segments) {
-    if (seg.op === "equal") {
-      diffOutput.appendChild(document.createTextNode(seg.text));
-    } else if (seg.op === "delete") {
-      const del = document.createElement("del");
-      del.className = "diff-del";
-      del.textContent = seg.text;
-      diffOutput.appendChild(del);
-    } else if (seg.op === "insert") {
-      const ins = document.createElement("ins");
-      ins.className = "diff-ins";
-      ins.textContent = seg.text;
-      diffOutput.appendChild(ins);
-    }
+    diffOutput.appendChild(document.createTextNode(text.slice(cursor)));
   }
 }
 
@@ -417,12 +596,7 @@ function renderSuggestionsList(diags: Diagnostic[]): void {
 
     const stagePill = document.createElement("span");
     stagePill.className = "stage-pill";
-    stagePill.textContent =
-      diag.source === "stage2_slm"
-        ? "Stage 2 SLM"
-        : diag.source === "stage1_harper"
-          ? "Harper"
-          : "Stage 1";
+    stagePill.textContent = stageLabel(diag.source);
 
     top.append(kindPill, stagePill);
 
@@ -449,22 +623,156 @@ function renderSuggestionsList(diags: Diagnostic[]): void {
     acceptBtn.className = "btn btn-primary btn-sm";
     acceptBtn.textContent = "Fix";
     acceptBtn.setAttribute("aria-label", `Fix "${diag.original}" to "${diag.replacement}"`);
-    acceptBtn.addEventListener("click", () => {
-      applyOne(diag);
-    });
+    acceptBtn.addEventListener("click", () => applyOne(diag));
 
     const dismissBtn = document.createElement("button");
     dismissBtn.type = "button";
     dismissBtn.className = "btn btn-ghost btn-sm";
     dismissBtn.textContent = "Dismiss";
     dismissBtn.setAttribute("aria-label", `Dismiss suggestion for "${diag.original}"`);
-    dismissBtn.addEventListener("click", () => {
-      dismissOne(diag);
-    });
+    dismissBtn.addEventListener("click", () => dismissOne(diag));
 
     actions.append(acceptBtn, dismissBtn);
     li.append(top, change, msg, actions);
+
+    // Highlight matching span in inline editor when hovering suggestion card
+    li.addEventListener("mouseenter", () => setActiveMarkHighlight(diag.id));
+    li.addEventListener("mouseleave", () => setActiveMarkHighlight(state.activeHoverDiag?.id ?? null));
+
     suggestionsList.appendChild(li);
+  }
+}
+
+// ---- Floating Interactive Hovercard (Hover + Cursor/Selection Anchoring) ----
+
+function setActiveMarkHighlight(diagId: string | null): void {
+  editorBackdrop.querySelectorAll<HTMLElement>(".hl-diag").forEach((el) => {
+    el.classList.toggle("hl-diag-active", el.dataset.diagId === diagId);
+  });
+}
+
+function showHovercardAtRect(
+  diag: Diagnostic,
+  anchorRect: DOMRect,
+  pinnedByCursor: boolean,
+): void {
+  window.clearTimeout(hoverHideTimer);
+  state.activeHoverDiag = diag;
+  state.hovercardPinnedByCursor = pinnedByCursor;
+
+  fpKind.textContent = diag.kind.replace("_", " ");
+  fpStage.textContent = stageLabel(diag.source);
+  fpOrig.textContent = diag.original;
+  fpRep.textContent = diag.replacement;
+  fpMsg.textContent = diag.message;
+  fpIgnoreWord.hidden = diag.original.includes(" ");
+
+  setActiveMarkHighlight(diag.id);
+
+  fixHovercard.hidden = false;
+  // Measure after unhiding and clamp inside viewport (flip above anchor if overflowing bottom)
+  const cardRect = fixHovercard.getBoundingClientRect();
+  const pad = 10;
+  let top = anchorRect.bottom + 8;
+  if (top + cardRect.height > window.innerHeight - pad) {
+    top = Math.max(pad, anchorRect.top - cardRect.height - 8);
+  }
+  let left = anchorRect.left;
+  if (left + cardRect.width > window.innerWidth - pad) {
+    left = Math.max(pad, window.innerWidth - cardRect.width - pad);
+  }
+  left = Math.max(pad, left);
+
+  fixHovercard.style.top = `${Math.round(top)}px`;
+  fixHovercard.style.left = `${Math.round(left)}px`;
+}
+
+function hideHovercard(): void {
+  window.clearTimeout(hoverShowTimer);
+  window.clearTimeout(hoverHideTimer);
+  state.activeHoverDiag = null;
+  state.hovercardPinnedByCursor = false;
+  fixHovercard.hidden = true;
+  setActiveMarkHighlight(null);
+}
+
+function scheduleHideHovercard(): void {
+  window.clearTimeout(hoverShowTimer);
+  window.clearTimeout(hoverHideTimer);
+  hoverHideTimer = window.setTimeout(() => {
+    if (!state.pointerOverCard && !state.hovercardPinnedByCursor) {
+      hideHovercard();
+    }
+  }, 190);
+}
+
+/** Find which underlined `<mark>` rect in `#editor-backdrop` contains pointer `(x, y)`. */
+function hitTestBackdropDiag(clientX: number, clientY: number): { diag: Diagnostic; rect: DOMRect } | null {
+  if (!state.lastResult) return null;
+  const visible = activeDiagnostics(state.lastResult);
+  if (visible.length === 0) return null;
+
+  const byId = new Map(visible.map((d) => [d.id, d]));
+  const marks = editorBackdrop.querySelectorAll<HTMLElement>(".hl-diag");
+  for (const mark of marks) {
+    const id = mark.dataset.diagId;
+    if (!id) continue;
+    const diag = byId.get(id);
+    if (!diag) continue;
+    const rects = mark.getClientRects();
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (
+        clientX >= r.left - 2 &&
+        clientX <= r.right + 2 &&
+        clientY >= r.top - 2 &&
+        clientY <= r.bottom + 4
+      ) {
+        return { diag, rect: r };
+      }
+    }
+  }
+  return null;
+}
+
+/** Check if the textarea cursor or text highlight overlaps any diagnostic span. */
+function inspectCursorOrSelection(): void {
+  if (state.view !== "review" || !state.lastResult) return;
+  const visible = activeDiagnostics(state.lastResult);
+  if (visible.length === 0) {
+    if (state.hovercardPinnedByCursor) hideHovercard();
+    return;
+  }
+
+  const selStart = draftInput.selectionStart;
+  const selEnd = draftInput.selectionEnd;
+  const byteMap = byteOffsetToUtf16Index(state.text);
+
+  const match = visible.find((d) => {
+    const start = byteMap[d.span.start] ?? -1;
+    const end = byteMap[d.span.end] ?? -1;
+    if (start < 0 || end < start) return false;
+    if (selStart === selEnd) {
+      return selStart >= start && selStart <= end;
+    }
+    return selStart < end && selEnd > start;
+  });
+
+  if (!match) {
+    if (state.hovercardPinnedByCursor && !state.pointerOverCard) {
+      hideHovercard();
+    }
+    return;
+  }
+
+  const mark = editorBackdrop.querySelector<HTMLElement>(
+    `.hl-diag[data-diag-id="${CSS.escape(match.id)}"]`,
+  );
+  if (mark) {
+    const rect = mark.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      showHovercardAtRect(match, rect, true);
+    }
   }
 }
 
@@ -478,13 +786,18 @@ function pushUndo(previous: string): void {
   btnUndo.disabled = false;
 }
 
-function setDraftText(newText: string, clearDismissed = false): void {
+function setDraftText(newText: string, clearDismissed = false, triggerLabel = "edit"): void {
   state.text = newText;
   draftInput.value = newText;
   if (clearDismissed) {
     state.dismissedIds.clear();
   }
-  void runCheck(false);
+  const slmLoaded = Boolean(state.engineStatus?.stage2.ready);
+  void runCheck({
+    enableStage2: slmLoaded,
+    forceStage2: false,
+    triggerLabel,
+  });
 }
 
 function applyOne(diag: Diagnostic): void {
@@ -493,14 +806,14 @@ function applyOne(diag: Diagnostic): void {
   const start = byteMap[diag.span.start] ?? 0;
   const end = byteMap[diag.span.end] ?? 0;
   const updated = state.text.slice(0, start) + diag.replacement + state.text.slice(end);
-  closeFixPopover();
-  setDraftText(updated, true);
+  hideHovercard();
+  setDraftText(updated, true, "accept fix");
   announce(`Replaced "${diag.original}" with "${diag.replacement}".`);
 }
 
 function dismissOne(diag: Diagnostic): void {
   state.dismissedIds.add(diag.id);
-  closeFixPopover();
+  hideHovercard();
   if (state.lastResult) {
     renderResult(state.lastResult);
   }
@@ -514,8 +827,12 @@ function ignoreWord(word: string): void {
     state.personalDictionary.push(clean);
     renderDictionaryChips();
   }
-  closeFixPopover();
-  void runCheck(false);
+  hideHovercard();
+  void runCheck({
+    enableStage2: Boolean(state.engineStatus?.stage2.ready),
+    forceStage2: false,
+    triggerLabel: "ignore word",
+  });
   announce(`Added "${clean}" to local personal dictionary.`);
 }
 
@@ -526,53 +843,53 @@ function applyFixAll(): void {
 
   pushUndo(state.text);
   const fixed = computeCorrectedFromActive(state.text, visible);
-  setDraftText(fixed, true);
+  hideHovercard();
+  setDraftText(fixed, true, "fix all");
   announce(`Applied ${visible.length} local fixes.`);
 }
 
 function undoLast(): void {
   const prev = state.undoStack.pop();
   if (prev === undefined) return;
-  setDraftText(prev, true);
+  hideHovercard();
+  setDraftText(prev, true, "undo");
   announce("Undid last edit.");
 }
 
-// ---- Inline Contextual Fix Popover ----
+// ---- Pipeline & Prompt Inspector ----
 
-function openFixPopover(diag: Diagnostic, anchorEl: HTMLElement): void {
-  state.activePopoverDiag = diag;
-  fpKind.textContent = diag.kind.replace("_", " ");
-  fpStage.textContent =
-    diag.source === "stage2_slm"
-      ? "Stage 2 SLM"
-      : diag.source === "stage1_harper"
-        ? "Harper"
-        : "Stage 1";
-  fpOrig.textContent = diag.original;
-  fpRep.textContent = diag.replacement;
-  fpMsg.textContent = diag.message;
-  fpIgnoreWord.hidden = diag.original.includes(" ");
-
-  // Use native anchor positioning if supported; otherwise show centered top-layer popover.
-  if (CSS.supports("position-area: block-end")) {
-    document.querySelectorAll<HTMLElement>(".diag-mark[data-anchored]").forEach((el) => {
-      el.style.removeProperty("anchor-name");
-      delete el.dataset.anchored;
-    });
-    anchorEl.style.setProperty("anchor-name", "--active-diag");
-    anchorEl.dataset.anchored = "true";
-    fixPopover.style.setProperty("position-anchor", "--active-diag");
+async function refreshPromptInspector(): Promise<void> {
+  if (!isTauriRuntime) {
+    inspectorModePill.textContent = "Browser Preview";
+    inspectorExpected.textContent = "Run via Platen Desktop to inspect live Stage 2 prompts.";
+    inspectorPromptPre.textContent = "(Tauri runtime required)";
+    return;
   }
-
-  if (typeof fixPopover.showPopover === "function") {
-    fixPopover.showPopover();
+  try {
+    const preview = await invoke<PromptPreviewDto>("get_prompt_preview", {
+      text: state.text,
+      preserveTone: state.preserveTone,
+    });
+    inspectorModePill.textContent = `${preview.model_preset} • ${preview.decoding_mode}`;
+    const routed = preview.sentences
+      .map((s, i) => `S${i + 1} [${s.selective_trigger ? "triggers Stage 2" : "Stage 1 fast-path"}]: ${s.sentence.slice(0, 72)}`)
+      .join("\n");
+    inspectorExpected.textContent = preview.expected_response_format;
+    inspectorPromptPre.textContent =
+      `=== Sentence Selective-Routing ===\n${routed || "(empty draft)"}\n\n` +
+      `=== Exact Stage 2 Prompt (first sentence) ===\n${preview.formatted_prompt}`;
+  } catch (err) {
+    inspectorPromptPre.textContent = `Could not load prompt preview: ${String(err)}`;
   }
 }
 
-function closeFixPopover(): void {
-  state.activePopoverDiag = null;
-  if (typeof fixPopover.hidePopover === "function" && fixPopover.matches(":popover-open")) {
-    fixPopover.hidePopover();
+function toggleInspector(force?: boolean): void {
+  state.inspectorOpen = force ?? !state.inspectorOpen;
+  pipelineInspector.hidden = !state.inspectorOpen;
+  btnToggleInspector.setAttribute("aria-expanded", String(state.inspectorOpen));
+  if (state.inspectorOpen) {
+    renderCallLog();
+    void refreshPromptInspector();
   }
 }
 
@@ -593,22 +910,21 @@ async function refreshEngineStatus(): Promise<void> {
     ? "Metal"
     : "Local";
   if (status.stage2.ready && status.stage2.model_name) {
-    slmStatusText.textContent = `Loaded: ${status.stage2.model_name} (GBNF constrained)`;
+    slmStatusText.textContent = `Loaded: ${status.stage2.model_name} (Minimal-Edit + KV Cache)`;
     btnDeepCheck.disabled = false;
     btnUnloadModel.hidden = false;
-    footerEngineEl.textContent = `Stage 1 (<5 ms) + Stage 2: ${status.stage2.model_name}`;
+    footerEngineEl.textContent = `Stage 1 (Harper <1 ms) + Stage 2: ${status.stage2.model_name}`;
   } else {
-    slmStatusText.textContent = `Stage 1 ready • Drop ${status.recommended_model} locally for Stage 2`;
+    slmStatusText.textContent = `Stage 1 Harper active • Load ${status.recommended_model} for Stage 2`;
     btnDeepCheck.disabled = true;
     btnUnloadModel.hidden = true;
-    footerEngineEl.textContent = "Stage 1: Rust Rules + SymSpell (<5 ms) • Stage 2: Unloaded";
+    footerEngineEl.textContent = "Stage 1: Harper + Rust Rules (<1 ms) • Stage 2: Unloaded";
   }
 
-  footerHotkeyEl.textContent = `Global Popover: ${formatShortcutLabel(status.active_hotkey)}`;
+  footerHotkeyEl.textContent = `Minimal Diff: ⌘D • Inspect: ⌘I • Popover: ${formatShortcutLabel(status.active_hotkey)}`;
   hotkeyInput.value = status.active_hotkey;
   settingsModelsDir.textContent = status.default_models_dir;
 
-  // Accessibility status & onboarding banner
   settingsAxStatus.textContent = status.accessibility.instructions;
   if (
     status.accessibility.platform === "macos" &&
@@ -621,7 +937,6 @@ async function refreshEngineStatus(): Promise<void> {
     axBanner.hidden = true;
   }
 
-  // Discovered local `.gguf` files
   discoveredModelsEl.replaceChildren();
   for (const m of status.local_models) {
     const row = document.createElement("div");
@@ -649,6 +964,12 @@ async function loadModelPath(path: string): Promise<void> {
     const info = await invoke<BackendInfo>("load_gguf_model", { path });
     announce(`Loaded local model ${info.model_name ?? path}.`);
     await refreshEngineStatus();
+    // Run Selective Hybrid immediately after model load so user sees Stage 2 improvements right away
+    void runCheck({
+      enableStage2: true,
+      forceStage2: false,
+      triggerLabel: "model loaded",
+    });
   } catch (err) {
     slmStatusText.textContent = `Could not load model: ${String(err)}`;
   }
@@ -661,7 +982,7 @@ function formatShortcutLabel(shortcut: string): string {
     .replace(/\+/g, "");
 }
 
-// ---- Theme Selector (System / Light / Dark following Modern Web Guidance) ----
+// ---- Theme Selector ----
 
 function initThemeButtons(): void {
   const buttons = document.querySelectorAll<HTMLButtonElement>(".theme-tri-toggle [data-theme]");
@@ -712,23 +1033,32 @@ function renderDictionaryChips(): void {
     rm.addEventListener("click", () => {
       state.personalDictionary = state.personalDictionary.filter((w) => w !== word);
       renderDictionaryChips();
-      void runCheck(false);
+      void runCheck({
+        enableStage2: Boolean(state.engineStatus?.stage2.ready),
+        forceStage2: false,
+        triggerLabel: "dictionary update",
+      });
     });
     chip.appendChild(rm);
     dictChips.appendChild(chip);
   }
 }
 
-// ---- View Switching ----
+// ---- View Switching (Inline Review default <-> Minimal Diff via ⌘D) ----
 
-function setActiveView(view: "write" | "review" | "diff"): void {
-  tabWrite.setAttribute("aria-pressed", String(view === "write"));
+function setActiveView(view: "review" | "diff"): void {
+  state.view = view;
+  hideHovercard();
   tabReview.setAttribute("aria-pressed", String(view === "review"));
   tabDiff.setAttribute("aria-pressed", String(view === "diff"));
 
-  panelWrite.hidden = view !== "write";
   panelReview.hidden = view !== "review";
   panelDiff.hidden = view !== "diff";
+
+  if (view === "review") {
+    syncBackdropScroll();
+    draftInput.focus();
+  }
 }
 
 // ---- Event Wiring ----
@@ -736,7 +1066,57 @@ function setActiveView(view: "write" | "review" | "diff"): void {
 draftInput.addEventListener("input", () => {
   state.text = draftInput.value;
   state.dismissedIds.clear();
-  scheduleCheck();
+  hideHovercard();
+  // Immediately keep backdrop text aligned during typing before Stage 1 returns
+  renderEditorBackdrop(state.text, state.lastResult ? activeDiagnostics(state.lastResult) : []);
+  scheduleCheckOnInput();
+});
+
+draftInput.addEventListener("scroll", () => {
+  syncBackdropScroll();
+  if (!fixHovercard.hidden && !state.pointerOverCard) {
+    hideHovercard();
+  }
+});
+
+// Hover over underlined spans in the editable Inline Review editor
+draftInput.addEventListener("mousemove", (ev) => {
+  const hit = hitTestBackdropDiag(ev.clientX, ev.clientY);
+  if (!hit) {
+    if (!state.hovercardPinnedByCursor && !fixHovercard.hidden) {
+      scheduleHideHovercard();
+    }
+    return;
+  }
+  window.clearTimeout(hoverHideTimer);
+  if (state.activeHoverDiag?.id === hit.diag.id && !fixHovercard.hidden) {
+    return;
+  }
+  window.clearTimeout(hoverShowTimer);
+  const delay = fixHovercard.hidden ? 90 : 0;
+  hoverShowTimer = window.setTimeout(() => {
+    showHovercardAtRect(hit.diag, hit.rect, false);
+  }, delay);
+});
+
+draftInput.addEventListener("mouseleave", scheduleHideHovercard);
+
+// Cursor placement or highlighting over an underlined word immediately shows its fix card
+draftInput.addEventListener("mouseup", () => window.setTimeout(inspectCursorOrSelection, 10));
+draftInput.addEventListener("keyup", (ev) => {
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key) || ev.shiftKey) {
+    inspectCursorOrSelection();
+  }
+});
+
+// WCAG 1.4.13 hoverable: keep hovercard open when pointer enters the card itself
+fixHovercard.addEventListener("mouseenter", () => {
+  state.pointerOverCard = true;
+  window.clearTimeout(hoverHideTimer);
+});
+fixHovercard.addEventListener("mouseleave", () => {
+  state.pointerOverCard = false;
+  scheduleHideHovercard();
 });
 
 preserveToneSwitch.addEventListener("change", () => {
@@ -747,7 +1127,11 @@ preserveToneSwitch.addEventListener("change", () => {
   toneHintEl.textContent = state.preserveTone
     ? "Minimal targeted fixes only"
     : "Clarity & conciseness nudges unlocked";
-  void runCheck(false);
+  void runCheck({
+    enableStage2: Boolean(state.engineStatus?.stage2.ready),
+    forceStage2: false,
+    triggerLabel: "tone toggle",
+  });
 });
 
 btnFixAll.addEventListener("click", applyFixAll);
@@ -803,26 +1187,27 @@ document.querySelectorAll<HTMLButtonElement>("[data-sample]").forEach((btn) => {
     const key = btn.dataset.sample;
     if (key && SAMPLES[key]) {
       pushUndo(state.text);
-      setDraftText(SAMPLES[key], true);
+      setDraftText(SAMPLES[key], true, `sample: ${btn.textContent}`);
       announce(`Loaded ${btn.textContent} sample draft.`);
     }
   });
 });
 
-// View mode tabs
-tabWrite.addEventListener("click", () => setActiveView("write"));
+// View switcher & Inspector controls
 tabReview.addEventListener("click", () => setActiveView("review"));
 tabDiff.addEventListener("click", () => setActiveView("diff"));
+btnToggleInspector.addEventListener("click", () => toggleInspector());
+btnCloseInspector.addEventListener("click", () => toggleInspector(false));
 
-// Inline fix popover actions
+// Floating hovercard actions
 fpAccept.addEventListener("click", () => {
-  if (state.activePopoverDiag) applyOne(state.activePopoverDiag);
+  if (state.activeHoverDiag) applyOne(state.activeHoverDiag);
 });
 fpDismiss.addEventListener("click", () => {
-  if (state.activePopoverDiag) dismissOne(state.activePopoverDiag);
+  if (state.activeHoverDiag) dismissOne(state.activeHoverDiag);
 });
 fpIgnoreWord.addEventListener("click", () => {
-  if (state.activePopoverDiag) ignoreWord(state.activePopoverDiag.original);
+  if (state.activeHoverDiag) ignoreWord(state.activeHoverDiag.original);
 });
 
 // Stage 2 GGUF controls
@@ -838,7 +1223,11 @@ btnLoadModel.addEventListener("click", async () => {
 });
 
 btnDeepCheck.addEventListener("click", () => {
-  void runCheck(true);
+  void runCheck({
+    enableStage2: true,
+    forceStage2: true,
+    triggerLabel: "Deep Check (Full Hybrid)",
+  });
 });
 
 btnUnloadModel.addEventListener("click", async () => {
@@ -846,6 +1235,11 @@ btnUnloadModel.addEventListener("click", async () => {
   await invoke("unload_gguf_model");
   announce("Unloaded local GGUF model.");
   await refreshEngineStatus();
+  void runCheck({
+    enableStage2: false,
+    forceStage2: false,
+    triggerLabel: "model unloaded",
+  });
 });
 
 // Accessibility & Hotkey settings
@@ -870,7 +1264,7 @@ btnSaveHotkey.addEventListener("click", async () => {
   try {
     const applied = await invoke<string>("set_hotkey", { shortcut });
     hotkeyFeedback.textContent = `Active hotkey updated to ${applied}`;
-    footerHotkeyEl.textContent = `Global Popover: ${formatShortcutLabel(applied)}`;
+    footerHotkeyEl.textContent = `Minimal Diff: ⌘D • Inspect: ⌘I • Popover: ${formatShortcutLabel(applied)}`;
   } catch (err) {
     hotkeyFeedback.textContent = String(err);
   }
@@ -890,33 +1284,55 @@ dictInput.addEventListener("keydown", (ev) => {
   }
 });
 
-// Keyboard shortcuts: Cmd/Ctrl+Enter = Fix all, Escape = Hide popover
+// Keyboard shortcuts:
+//  - ⌘D / Ctrl+D      : Toggle Inline Review <-> Minimal Diff
+//  - ⌘⇧D / Ctrl+Shift+D: Force Stage 2 Deep Check
+//  - ⌘I / Ctrl+I      : Toggle Pipeline & Prompt Inspector
+//  - ⌘Enter           : Fix all
+//  - Escape           : Dismiss hovercard (or hide popover in popover mode)
 window.addEventListener("keydown", (ev) => {
-  if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+  const mod = ev.metaKey || ev.ctrlKey;
+  if (mod && !ev.shiftKey && ev.key.toLowerCase() === "d") {
+    ev.preventDefault();
+    setActiveView(state.view === "review" ? "diff" : "review");
+  } else if (mod && ev.shiftKey && ev.key.toLowerCase() === "d") {
+    ev.preventDefault();
+    if (!btnDeepCheck.disabled) {
+      btnDeepCheck.click();
+    }
+  } else if (mod && !ev.shiftKey && ev.key.toLowerCase() === "i") {
+    ev.preventDefault();
+    if (!isPopoverMode) {
+      toggleInspector();
+    }
+  } else if (mod && ev.key === "Enter") {
     ev.preventDefault();
     applyFixAll();
-  } else if (ev.key === "Escape" && isPopoverMode && isTauriRuntime) {
-    if (!fixPopover.matches(":popover-open")) {
+  } else if (ev.key === "Escape") {
+    if (!fixHovercard.hidden) {
+      ev.preventDefault();
+      hideHovercard();
+    } else if (isPopoverMode && isTauriRuntime) {
       void invoke("hide_popover");
     }
   }
 });
 
-// Listen for Tauri backend events (selection capture into popover, or popover -> scratchpad handoff)
+// Listen for Tauri backend events
 if (isTauriRuntime) {
   void listen<string>("platen:popover-text", (ev) => {
     state.undoStack = [];
-    setDraftText(ev.payload || "", true);
+    setDraftText(ev.payload || "", true, "popover capture");
     draftInput.focus();
   });
 
   void listen<string>("platen:load-text", (ev) => {
     pushUndo(state.text);
-    setDraftText(ev.payload || "", true);
+    setDraftText(ev.payload || "", true, "popover handoff");
   });
 }
 
-// Lightweight fallback for pure browser `vite dev` preview (when not inside Tauri Rust runtime)
+// Lightweight fallback for pure browser `vite dev` preview
 function browserPreviewCheck(text: string, preserveTone: boolean): CheckResult {
   const t0 = performance.now();
   const pairs: Array<[RegExp, string, string, string]> = [
@@ -974,5 +1390,11 @@ function browserPreviewCheck(text: string, preserveTone: boolean): CheckResult {
 
 initThemeButtons();
 draftInput.value = state.text;
-void runCheck(false);
-void refreshEngineStatus();
+setActiveView("review");
+void refreshEngineStatus().then(() =>
+  runCheck({
+    enableStage2: false,
+    forceStage2: false,
+    triggerLabel: "startup",
+  }),
+);

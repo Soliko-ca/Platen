@@ -132,21 +132,36 @@ Comparing naive Stage-1-authoritative fusion against Confidence-Tiered Arbitrati
 
 ---
 
-## 4. External Out-of-Domain Check: Unseen `JFLEG-100` (Heavy ESL Prose)
+## 4. Large-Scale Real-World Validation (8 Benchmarks, 14,411 Real Human Sentences)
 
-To verify we did not overfit to `platen_bench_v2`, we evaluated the exact same binary untouched on the first 100 sentences of the **JFLEG dev set** (multi-reference ESL learner essays with heavy spelling + fluency errors; evaluated locally from `/tmp/jfleg` and excluded from git due to JFLEG's CC-BY-NC-SA license):
+Synthetic benchmarks inevitably over-estimate rule-based engines because hand-written test cases mirror the rule set. To get an honest signal on messy real-world English, we built a reproducible multi-benchmark harness ([`scripts/fetch_real_evals.py`](../scripts/fetch_real_evals.py) + [`scripts/run_real_evals.py`](../scripts/run_real_evals.py)) spanning **8 peer-reviewed human-annotated benchmarks**: `BEA-2019 LOCNESS Native`, `CWEB-G`, `CWEB-S`, Grammarly `GMEG-Wiki`, `IteraTeR` (ArXiv/Wiki/News), `BEA-2019 W&I A/B/C`, `CoNLL-2014`, and `JFLEG Test`.
 
-| Arm (JFLEG-100, Unseen ESL) | P | R | **F0.5** | Exact | TP | FP | FN | Median |
+### Real-World 4-Arm Scorecard (`standard_1600` — 1,531 Real Sentences, Apple M4 Metal)
+
+| Run | **Macro F0.5** | Micro F0.5 | Macro P | Macro R | Macro GLEU | Real Clean FPR | Num Corrupt | Avg Med ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **1**: Harper Stage 1 Only | 39.39% | 13.83% | 28.76% | 18.0% | 26 | 40 | 162 | **8.8 ms** |
-| **2A**: Pure `Qwen3-1.7B` Only | **77.78%** | 27.05% | **56.57%** | **29.0%** | 56 | **16** | 151 | 364.0 ms |
-| **3B (old)**: Naive Hybrid (Harper authoritative) | 52.29% | 27.40% | 44.25% | 25.0% | 57 | 52 | 151 | 390.2 ms |
-| **3B (new)**: Confidence-Tiered Hybrid | 63.73% | **31.71%** | 53.02% | 28.0% | **65** | 37 | **140** | **287.5 ms** |
+| `Stage1_Harper` (pre-fix baseline) | 21.65% | 27.48% | 33.08% | 11.10% | 74.58% | 9.97% (75/752) | 0 | **1.6** |
+| **`Qwen3-1.7B__stage2_only`** (0 spellchecker) | **44.46%** | **47.19%** | **56.64%** | 25.68% | 76.87% | 9.97% (75/752) | **0** | 392.0 |
+| `Qwen3-1.7B__hybrid_selective` | 34.12% | 40.95% | 45.50% | 18.90% | 76.11% | **8.51%** (64/752) | 0 | 70.0 |
+| `Qwen3-1.7B__hybrid_full` | 40.27% | 45.23% | 47.67% | **27.56%** | **77.03%** | 14.76% (111/752) | 0 | 388.8 |
 
-**What this teaches us:**
-- Confidence-Tiered Arbitration recovered **+8.77 F0.5** on heavy ESL text (`44.25% → 53.02%`) and achieved the **highest Recall** (**31.71%**, 65 TPs vs pure Qwen3's 56), fixing cases like `cigarrets → cigarettes`, `brang → brought`, and `succeded → succeeded` that Harper alone corrupted (`garrets`, `bang`, `succeed`).
-- On severely ungrammatical non-native sentences, pure `Qwen3-1.7B` still edges out precision (`56.57%` F0.5, 16 FPs vs 37 FPs) because non-native phrasing violates rule-based POS expectations (e.g., Harper expanding `"every stuff"` → `"every piece of stuff"` where annotators wrote `"everything"`, or distance-1 fallback on rare ESL misspellings like `"salf"` → `"sale"`).
-- **Planned enhancement (Milestone 4):** Add an **error-density adaptive switch** — when a sentence triggers `>= 2` Tier 1B/1C fuzzy flags in a single clause (a reliable signal of heavy ESL or corrupted text), automatically promote Stage 2 to primary arbiter for that sentence while keeping Stage 3 Guardrail active.
+*(Full per-benchmark table in [`evals/reports/real_world_standard_1600.md`](../evals/reports/real_world_standard_1600.md).)*
+
+### Critical Real-World Lessons (Why Synthetic Alone Misleads)
+
+1. **On real human prose, Pure `Qwen3-1.7B` (`44.46%` Macro F0.5) beat Full Hybrid (`40.27%`) on 7 of 8 benchmarks:**
+   - **GMEG-Wiki (Grammarly 4-Ref):** Pure Qwen3 **63.02% F0.5 (81.7% P)** vs Hybrid 58.75% vs Harper 33.23%.
+   - **CWEB-S (Formal Gov/Edu):** Pure Qwen3 **48.39% F0.5 (5.17% Clean FPR)** vs Hybrid 37.27% vs Harper 3.45%.
+   - **BEA-2019 LOCNESS Native:** Pure Qwen3 **42.60% F0.5** vs Hybrid 39.45% vs Harper 32.88%.
+   - **Why:** Unioning Stage 1 Harper's false positives (`9.97%` Clean FPR) with Stage 2's false positives (`9.97%`) pushed Hybrid's real Clean FPR up to `14.76%` (`111/752`), costing `-8.97` precision points even though Hybrid achieved the highest Recall (`27.56%`) and highest Macro GLEU (`77.03%`).
+2. **Real-world error analysis immediately caught 4 Stage 1 bugs and cut full 14,411-sentence Clean FPR by 27%:**
+   - Fixing dotted abbreviations (`Ph.D. in` → `Ph.Do In`, `U.S. and` → `U.S. And`), sentence-initial proper nouns (`Chimamanda` → `Command`), full multi-dialect UK/CA/AU/IN support via Harper's `DialectFlags` (`paralysed`, `harbours`), and single-letter fragments cut full 14,411-case Stage 1 Clean FPR from **8.66% → 6.32%** (`730 → 533` across 8,432 real clean sentences) and lifted `BEA-2019 LOCNESS Native` precision from **40.56% → 50.50%** (**2.90% Clean FPR**).
+3. **Why a general-purpose 1.7B Q4 `/no_think` model caps at ~44.5% real-world Macro F0.5 (and next steps to reach 60–70%+):**
+   - Zero-shot/4-shot `Qwen3-1.7B-Q4_K_M` is intentionally conservative under strict voice lock, catching only **25.7% Recall** on messy real essays (`BEA-2019`, `CoNLL-2014`) while still making ~10% clean-sentence false edits.
+   - **Highest-leverage path to SOTA on-device quality:**
+     1. **Benchmark stronger local base models** on `standard_1600`: `Qwen3-4B-Q4_K_M`, `Gemma-3-4B-it-Q4_K_M`, or `Qwen2.5-3B/7B`.
+     2. **Task-specific minimal-edit GEC fine-tuning (LoRA on BEA-2019 W&I+LOCNESS + CWEB clean negative sampling)** — per *Adapting LLMs for Minimal-edit GEC* (BEA 2025/2026), minimal-edit fine-tuning of a 1.7B–4B local model boosts real-world F0.5 by **+15–25 points** while slashing Clean FPR below 3%.
+     3. **Invert Hybrid authority when a strong Stage 2 SLM is loaded:** Keep Stage 1 strictly for `<1 ms` live typing feedback (and only high-precision unambiguous typos/contractions/spacing as authoritative), letting Stage 2 own final grammar & open-vocab arbitration on typing pauses instead of forcing noisy Harper grammar lints over the LLM.
 
 ---
 

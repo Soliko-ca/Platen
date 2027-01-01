@@ -6,7 +6,50 @@ All benchmark datasets in this repository are **100% original and MIT/Apache-2.0
 
 ---
 
-## Primary Benchmark: `platen_bench_v2/` (260 Cases)
+## Real-World Multi-Benchmark Suite (14,411 Real Human Sentences — Zero Synthetic Data)
+
+In addition to `platen_bench_v2` (a fast 260-case unit/regression gate), Platen ships a reproducible fetcher ([`scripts/fetch_real_evals.py`](../scripts/fetch_real_evals.py)) and unified leaderboard runner ([`scripts/run_real_evals.py`](../scripts/run_real_evals.py)) covering **8 peer-reviewed, real-world human-annotated benchmarks** downloaded into gitignored `evals/external/`:
+
+| Benchmark | Source | Real Cases (Clean / Edit) | Refs | What It Stress-Tests |
+| --- | --- | ---: | ---: | --- |
+| **`bea19_locness_native`** | Cambridge BEA-2019 (`N.dev.gold.bea19.m2`) | 988 (482 / 506) | 1 | 100% Native English university essays (minimal-edit precision) |
+| **`cweb_g_test`** | EMNLP 2020 (`SimonHFL/CWEB`) | 3,981 (3,370 / 611) | 2 | Real general websites (low error density, real-world FPR) |
+| **`cweb_s_test`** | EMNLP 2020 (`SimonHFL/CWEB`) | 2,864 (2,485 / 379) | 2 | Formal edu/gov/museum prose (extreme Clean-Prose FPR test) |
+| **`gmeg_wiki_test`** | Grammarly TACL 2019 (`grammarly/GMEG`) | 992 (348 / 644) | 4 | Native Wikipedia prose with 4 human references |
+| **`iterater_test`** | ACL 2022 (`wanyu/IteraTeR_human_sent`) | 131 (65 / 66) | 1 | ArXiv/Wiki/News fluency fixes vs. style/coherence voice-lock |
+| **`bea19_wi_abc`** | Cambridge BEA-2019 (`A/B/C.dev.gold.bea19.m2`) | 3,396 (1,089 / 2,307) | 1 | CEFR A/B/C learner essays w/ official ERRANT error tags |
+| **`conll14_test`** | NUS Official (`official-2014.combined.m2`) | 1,312 (411 / 901) | 2 | Universal 12-year GEC comparison standard |
+| **`jfleg_test`** | EACL 2017 (`keisks/jfleg`) | 747 (182 / 565) | 4 | Heavy real-world spelling & fluency (GLEU + F0.5) |
+| **Total (`full`)** | **8 real-world benchmarks** | **14,411** (8,432 clean) | 1–4 | Balanced `standard_1600` (1,531 cases) for fast SLM comparisons |
+
+### Real-World 4-Arm Leaderboard (`standard_1600` — 1,531 Real Sentences, Apple M4 Metal)
+
+Full per-benchmark breakdowns are saved in [`evals/reports/real_world_standard_1600.md`](reports/real_world_standard_1600.md) and [`evals/reports/real_world_full_stage1.md`](reports/real_world_full_stage1.md):
+
+| Configuration | Cases | **Macro F0.5** | Micro F0.5 | Macro P | Macro R | Macro GLEU | Real Clean FPR | Num Corrupt | Avg Med ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Stage1_Harper` (full 14,411, post-fix) | 14,411 | 23.35% | 22.40% | 37.78% | 10.50% | 74.15% | **6.32%** (533/8432) | 0 | **1.6** |
+| `Stage1_Harper` (`standard_1600` baseline) | 1,531 | 21.65% | 27.48% | 33.08% | 11.10% | 74.58% | 9.97% (75/752) | 0 | **1.6** |
+| **`Qwen3-1.7B__stage2_only`** (0 spellchecker) | 1,531 | **44.46%** | **47.19%** | **56.64%** | 25.68% | 76.87% | 9.97% (75/752) | 0 | 392.0 |
+| `Qwen3-1.7B__hybrid_selective` | 1,531 | 34.12% | 40.95% | 45.50% | 18.90% | 76.11% | **8.51%** (64/752) | 0 | 70.0 |
+| `Qwen3-1.7B__hybrid_full` | 1,531 | 40.27% | 45.23% | 47.67% | **27.56%** | **77.03%** | 14.76% (111/752) | 0 | 388.8 |
+
+```bash
+# 1. Fetch all 8 real-world benchmarks into gitignored evals/external/ (~10 MB total)
+python3 scripts/fetch_real_evals.py
+
+# 2. Run Stage 1 across all 14,411 real sentences (~30 seconds)
+python3 scripts/run_real_evals.py --suite full --arms stage1
+
+# 3. Compare any local GGUF model(s) across the balanced 1,531-sentence real-world suite
+python3 scripts/run_real_evals.py --suite standard_1600 \
+  --models qwen3_1.7b=/path/Qwen3-1.7B-Q4_K_M.gguf,qwen3_4b=/path/Qwen3-4B-Q4_K_M.gguf \
+  --arms stage2_only,hybrid_full
+```
+
+---
+
+## Primary Unit/Regression Gate: `platen_bench_v2/` (260 Cases)
 
 Designed around GEC best practices (BEA-2019 ERRANT 25-tag taxonomy, minimal-edit discipline, multi-reference valid targets, and adversarial clean-prose traps):
 

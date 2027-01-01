@@ -276,16 +276,39 @@ fn push_trimmed_sentence<'a>(text: &'a str, raw_start: usize, raw_end: usize, ou
 }
 
 pub(crate) fn ends_with_abbreviation(prefix: &str) -> bool {
-    let lower = prefix.to_ascii_lowercase();
+    let trimmed = prefix.trim_end();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let last_token = trimmed
+        .rsplit(|c: char| c.is_whitespace() || matches!(c, '(' | '[' | '"' | '\''))
+        .next()
+        .unwrap_or("");
+    let lower = last_token.to_ascii_lowercase();
+
+    // Multi-dot initialisms and degrees: `U.S.`, `U.K.`, `Ph.D.`, `M.D.`, `B.A.`, `a.m.`, `p.m.`, `e.g.`, `i.e.`
+    if lower.ends_with('.') && lower.matches('.').count() >= 2 {
+        return true;
+    }
+
+    // Single capital initial followed by period (`J.`, `A.`, `F.`)
+    if last_token.len() == 2
+        && last_token.as_bytes()[0].is_ascii_uppercase()
+        && last_token.as_bytes()[1] == b'.'
+    {
+        return true;
+    }
+
     const ABBREVS: &[&str] = &[
         "e.g.", "i.e.", "dr.", "mr.", "mrs.", "ms.", "prof.", "sr.", "jr.", "vs.", "etc.", "fig.",
         "eq.", "al.", "st.", "no.", "inc.", "ltd.", "corp.", "jan.", "feb.", "mar.", "apr.",
-        "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
+        "aug.", "sep.", "sept.", "oct.", "nov.", "dec.", "ph.d.", "m.d.", "u.s.", "u.k.", "u.n.",
+        "rev.", "gen.", "sen.", "rep.", "gov.", "dept.", "est.", "approx.", "vol.", "ch.", "pp.",
     ];
     ABBREVS.iter().any(|abbr| {
-        lower.ends_with(abbr)
-            && (lower.len() == abbr.len()
-                || !lower.as_bytes()[lower.len() - abbr.len() - 1].is_ascii_alphabetic())
+        lower == *abbr
+            || (lower.ends_with(abbr)
+                && !lower.as_bytes()[lower.len() - abbr.len() - 1].is_ascii_alphabetic())
     })
 }
 
