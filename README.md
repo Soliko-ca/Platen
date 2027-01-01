@@ -121,8 +121,11 @@ pnpm install
 # Launch desktop app in dev mode (Scratchpad + Tray Icon + ⌘⇧G Global Popover)
 pnpm tauri dev
 
-# Build production desktop bundle
+# Build production desktop bundle (or standalone release binary with embedded UI)
 pnpm tauri build
+# Or build & launch the standalone release binary directly:
+# cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
+# ./src-tauri/target/release/platen-desktop
 ```
 
 **macOS Permissions:** On first launch, Platen prompts for **System Settings → Privacy & Security → Accessibility** so the global hotkey (`⌘⇧G`) can non-destructively capture selected text from any app and paste fixes back while preserving your clipboard. The standalone Scratchpad works immediately even without Accessibility access.
@@ -133,6 +136,6 @@ Run `./scripts/verify_offline.sh` at any time to verify all four offline guarant
 
 - **`platen-core` zero-dependency mode:** `cargo tree -p platen-core --no-default-features` contains **0 external crates**.
 - **`platen-core` default features (`harper` + `serde`):** Zero HTTP, socket, TLS, or async-network crates (`reqwest`, `hyper`, `tokio`, `ureq`, `curl`, `rustls`, `socket2`, `mio`).
-- **Desktop CSP:** `apps/desktop/src-tauri/tauri.conf.json` enforces `connect-src 'none'`.
+- **Desktop CSP:** `apps/desktop/src-tauri/tauri.conf.json` enforces `connect-src ipc: http://ipc.localhost` (local Tauri IPC only; zero external hosts).
 - **macOS Entitlements:** `apps/desktop/src-tauri/Entitlements.plist` intentionally omits `com.apple.security.network.client` and `com.apple.security.network.server`.
 - **Memory-only drafts:** User text is never logged or written to disk by default.

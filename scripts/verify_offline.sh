@@ -33,12 +33,12 @@ if grep -E "<key>com\.apple\.security\.network\.(client|server)</key>" "$ENTITLE
 fi
 echo "  PASS: macOS entitlements omit network client & server access."
 
-# 4. Verify Tauri WebView CSP locks down connect-src 'none'
+# 4. Verify Tauri WebView CSP locks down connect-src strictly to local IPC only (zero external hosts)
 echo "[4/4] Checking Tauri CSP in apps/desktop/src-tauri/tauri.conf.json..."
-if ! grep -F "connect-src 'none'" apps/desktop/src-tauri/tauri.conf.json >/dev/null; then
-  echo "FAIL: Tauri CSP does not enforce connect-src 'none'!"
+if ! grep -E "connect-src ('none'|ipc: http://ipc\.localhost);" apps/desktop/src-tauri/tauri.conf.json >/dev/null; then
+  echo "FAIL: Tauri CSP does not restrict connect-src to local IPC only!"
   exit 1
 fi
-echo "  PASS: WebView CSP enforces connect-src 'none'."
+echo "  PASS: WebView CSP restricts connect-src strictly to local Tauri IPC (0 external hosts)."
 
 echo "=== ALL OFFLINE & PRIVACY CHECKS PASSED (0 bytes sent) ==="
